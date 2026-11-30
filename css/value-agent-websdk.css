@@ -704,3 +704,33 @@
   .market-progress { margin-inline: 16px; padding: 12px 14px; }
   .market-progress-row { flex-direction: column; gap: 4px; }
 }
+
+/* 报告生成后的追问入口：客户看不懂报告时，点一下就问，不用自己组织问题。 */
+.market-agent-followups {
+  margin: 0 24px 14px;
+  padding: 14px 16px;
+  border: 1px solid #e2eaf2;
+  border-radius: 12px;
+  background: #f7fafc;
+}
+.market-agent-followups[hidden] { display: none; }
+.market-agent-followups-title { margin: 0 0 10px; color: #0a2946; font-size: .84rem; font-weight: 600; }
+.market-agent-followups-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.market-agent-followups-list button {
+  padding: 7px 14px;
+  border: 1px solid #c9d7e3;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0d2b48;
+  font-size: .8rem;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease;
+}
+.market-agent-followups-list button:hover { border-color: #b08d2f; background: #fffdf6; }
+.market-agent-followups-list button:focus-visible { outline: 2px solid #b08d2f; outline-offset: 2px; }
+.market-agent-followups-hint { margin: 10px 0 0; color: #7b8d9e; font-size: .74rem; line-height: 1.5; }
+@media (max-width: 768px) {
+  .market-agent-followups { margin-inline: 16px; padding: 12px 14px; }
+  .market-agent-followups-list button { flex: 1 1 auto; }
+}

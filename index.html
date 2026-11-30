@@ -14,7 +14,7 @@
 <link href="css/strategy-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/strategy-auth.css?v=1" rel="stylesheet"/>
 <link href="css/value-investment-intro.css?v=2" rel="stylesheet"/>
-<link href="css/value-agent-websdk.css?v=13" rel="stylesheet"/>
+<link href="css/value-agent-websdk.css?v=14" rel="stylesheet"/>
 <link href="css/service-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/wealth-diagnosis.css?v=2" rel="stylesheet"/>
 <link href="css/wealth-agent.css?v=2" rel="stylesheet"/>
@@ -2331,6 +2331,16 @@
 </div>
 <p aria-live="polite" class="market-agent-generate-feedback" id="market-agent-generate-feedback">.docx / .html / .md 生成后自动下载；.pdf 会打开打印面板供你另存。</p>
 </section>
+<div class="market-agent-followups" hidden id="market-agent-followups">
+<p class="market-agent-followups-title">报告已生成，还有看不懂的地方可以直接问它</p>
+<div class="market-agent-followups-list" role="group" aria-label="就这份报告提问">
+<button data-market-followup="这份报告的核心结论，用三句话讲给我听" type="button">三句话讲结论</button>
+<button data-market-followup="报告里哪些数字是估算的？依据是什么？哪些必须核过才能对外用？" type="button">哪些数字不能直接用</button>
+<button data-market-followup="如果客户质疑这份报告的估值和增长假设，最可能从哪几个点发难？我该怎么答？" type="button">客户会怎么质疑</button>
+<button data-market-followup="按这份报告，我下一步该补哪些材料、找谁核？" type="button">下一步补什么</button>
+</div>
+<p class="market-agent-followups-hint">追问只做解释，不会改动已生成的报告正文；要改报告请在下面直接说改哪里。</p>
+</div>
 <form class="wealth-agent-composer" id="market-agent-form">
 <label class="sr-only" for="market-agent-input">向梦工场市场专员提问</label>
 <textarea id="market-agent-input" maxlength="6000" placeholder="补充你的研究需求或想问市场专员的问题…" rows="3"></textarea>
@@ -3340,7 +3350,7 @@
 <!-- STRATEGY_AGENT_PROTECTED_END -->
 <script type="module" src="js/value-agent-websdk.js?v=1"></script>
 <script src="js/report-export.js?v=1"></script>
-<script src="js/market-agent.js?v=19"></script>
+<script src="js/market-agent.js?v=20"></script>
 <script type="module" src="js/service-agent-websdk.js?v=2"></script>
 <script src="js/academy-assessment.js"></script>
 <script src="js/final-business-pages.js?v=6"></script>

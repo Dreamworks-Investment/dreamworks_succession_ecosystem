@@ -176,6 +176,7 @@
     if (coming) coming.hidden = true;
     if (consoleEl) consoleEl.hidden = true;
     composeProgress().reset();
+    showFollowUps(false);
     /* 回到选择页等同于放弃当前这轮选择：清掉模块/版本的选中态与版本步骤，
        否则再次进入时会看到上次的高亮残留。 */
     state.pendingReportType = '';
@@ -685,6 +686,7 @@
       get('market-agent-console').hidden = false;
       get('market-agent-messages').textContent = '';
       composeProgress().reset();
+      showFollowUps(false);
       reportRounds.length = 0;
       state.exportVersion = '';
       attachedFiles.length = 0;
@@ -709,6 +711,22 @@
       });
       updateStartButton();
     }
+  }
+
+  // 报告生成完才出现的追问入口：客户看不懂报告时可以直接问，不用重跑一遍。
+  // 追问走的还是同一个云端会话，底稿和刚生成的正文都在上下文里，所以它答得出细节。
+  function showFollowUps(show) {
+    const box = get('market-agent-followups');
+    if (box) box.hidden = !show;
+  }
+
+  function askFollowUp(text) {
+    const value = String(text || '').trim();
+    if (!value || !state.sessionId || state.busy) return;
+    const input = get('market-agent-input');
+    if (input) input.value = '';
+    // 不传 asReport：这轮只做解释，答案不会并入导出正文
+    streamPrompt(value, value);
   }
 
   async function streamPrompt(prompt, displayText, options = {}) {
@@ -779,9 +797,12 @@
         assistantContent.textContent = '本轮没有收到可显示的文本，请重试。';
         if (progress) progress.fail('没有收到正文');
       } else {
-        // 成功的这一轮计入报告正文，供详细版 / 简版导出使用
-        reportRounds.push(assistantContent.textContent);
-        syncExportPanel();
+        // 只有"生成报告"那一轮才计入导出正文。追问的回答不能混进报告里——
+        // 之前不分场合地 push，会在详细版生成后把一句解释拼到正文末尾，导出就废了。
+        if (options.asReport) {
+          reportRounds.push(assistantContent.textContent);
+          syncExportPanel();
+        }
         if (progress) progress.finish(`正文已生成：约 ${assistantContent.textContent.length.toLocaleString('zh-CN')} 字`);
       }
       setBusy(false, receivedText ? '本轮完成 · 可导出报告' : '本轮完成');
@@ -1096,6 +1117,7 @@
         // 简版虽然只有一轮，也要给进度条：访客看不出云端在跑，只看到白屏就以为卡死。
         ok = await streamPrompt(prompt, `请按${mode.label}生成报告（.${format}）。`, {
           progress: true,
+          asReport: true,
           progressLabel: `正在按${mode.label}改写正文…`,
           streamingLabel: '正在输出正文…',
           progressHint: '简版一次性生成，通常 1–2 分钟，请不要关闭页面。'
@@ -1106,6 +1128,8 @@
         return;
       }
       runExport(format);
+      // 正文已经在会话里了，把追问入口放出来——客户看不懂时能直接问，不用重跑
+      showFollowUps(true);
       setGenerateFeedback(format === 'pdf'
         ? '报告正文已生成，打印面板已打开；选择「另存为 PDF」即可保存。'
         : `报告正文已生成，.${format} 文件已开始下载。`);
@@ -1150,6 +1174,7 @@
     setBusy(false, '会话已结束');
     const messages = get('market-agent-messages');
     if (messages) messages.textContent = '';
+    showFollowUps(false);
     reportRounds.length = 0;
     state.exportVersion = '';
     state.reportVersion = '';
@@ -1358,6 +1383,10 @@
     });
     document.querySelectorAll('[data-generate-format]').forEach(button => {
       button.addEventListener('click', () => void runGeneration(button.dataset.generateFormat));
+    });
+    // 报告生成后的追问入口：点一下就把问题发出去，不用自己琢磨怎么问
+    document.querySelectorAll('[data-market-followup]').forEach(button => {
+      button.addEventListener('click', () => askFollowUp(button.dataset.marketFollowup));
     });
     get('market-agent-form')?.addEventListener('submit', onSubmit);
     get('market-agent-back')?.addEventListener('click', returnToLaunch);

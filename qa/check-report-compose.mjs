@@ -200,7 +200,7 @@ assert(frontSrc.includes("composedInspection"), "体检结果要留在前端状�
 const versionMatch = htmlSrc.match(/js\/market-agent\.js\?v=(\d+)/);
 assert(versionMatch, "index.html 里找不到 market-agent.js 的版本号");
 if (versionMatch) {
-  assert(Number(versionMatch[1]) >= 19, `前端脚本改了必须升版本号，当前 v=${versionMatch[1]}`);
+  assert(Number(versionMatch[1]) >= 20, `前端脚本改了必须升版本号，当前 v=${versionMatch[1]}`);
 }
 
 /* ---------------- 分章进度条（用户明确要求：不能让人以为卡死） ---------------- */
@@ -271,10 +271,38 @@ assert(
   "不确定态不能写内联 width，否则 is-indeterminate 的 38% 被压成空条"
 );
 
+/* ---------------- 报告生成后的追问（用户要求：报告看不懂要能问） ---------------- */
+
+assert(htmlSrc.includes('id="market-agent-followups"'), "页面上要有追问入口容器");
+assert(
+  /id="market-agent-followups"[^>]*hidden/.test(htmlSrc) || /hidden[^>]*id="market-agent-followups"/.test(htmlSrc),
+  "追问入口默认收起，没生成报告前不该出现"
+);
+const followupButtons = (htmlSrc.match(/data-market-followup="[^"]+"/g) || []).length;
+assert(followupButtons >= 3, `至少要给 3 个预设问题，当前 ${followupButtons} 个`);
+assert(htmlSrc.includes("不会改动已生成的报告正文"), "要明确告诉用户：追问不会改动报告");
+
+assert(frontSrc.includes("function askFollowUp("), "要有追问的统一入口");
+assert(
+  frontSrc.includes("document.querySelectorAll('[data-market-followup]')"),
+  "预设问题要真的绑上点击事件"
+);
+assert(
+  frontSrc.includes("// 不传 asReport：这轮只做解释，答案不会并入导出正文"),
+  "追问不能标成报告轮，否则解释会被拼进正文"
+);
+assert(frontSrc.includes("function showFollowUps("), "追问入口要能按状态显示/隐藏");
+assert(frontSrc.includes("if (options.asReport) {"), "只有 asReport 轮才能写进 reportRounds");
+assert(
+  (frontSrc.match(/reportRounds\.push/g) || []).length <= 2,
+  "除了简版生成和分章合并，不该再有第三条往导出正文里塞内容的路径"
+);
+
+
 const cssVersion = htmlSrc.match(/value-agent-websdk\.css\?v=(\d+)/);
 assert(cssVersion, "index.html 里找不到样式版本号");
 if (cssVersion) {
-  assert(Number(cssVersion[1]) >= 13, `样式改了必须升版本号，当前 v=${cssVersion[1]}`);
+  assert(Number(cssVersion[1]) >= 14, `样式改了必须升版本号，当前 v=${cssVersion[1]}`);
 }
 
 if (failures.length) {
