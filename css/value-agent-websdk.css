@@ -783,3 +783,126 @@
 .market-agent-shot-add:hover { border-color: #b08d2f; background: #fffdf6; }
 .market-agent-shots-hint { color: #7b8d9e; font-size: .74rem; line-height: 1.5; }
 .market-agent-shots-hint.is-error { color: #b23b2e; }
+
+/* 报告预览：先在网页里读，再选中一段问 */
+.market-agent-preview {
+  margin: 0 24px 16px;
+  border: 1px solid #e2eaf2;
+  border-radius: 12px;
+  background: #ffffff;
+}
+.market-agent-preview[hidden] { display: none; }
+.market-agent-preview > summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  cursor: pointer;
+  list-style: none;
+  border-bottom: 1px solid #eef3f8;
+}
+.market-agent-preview > summary::-webkit-details-marker { display: none; }
+.market-agent-preview-title { color: #0a2946; font-size: .88rem; font-weight: 600; }
+.market-agent-preview-meta { color: #64798c; font-size: .75rem; font-variant-numeric: tabular-nums; }
+.market-agent-preview-wrap { position: relative; }
+.market-agent-preview-body {
+  max-height: 560px;
+  overflow: auto;
+  padding: 18px 22px;
+  color: #1f3346;
+  font-size: .9rem;
+  line-height: 1.85;
+}
+.market-agent-preview-body .rp-h { color: #0a2946; line-height: 1.5; }
+.market-agent-preview-body .rp-h1,
+.market-agent-preview-body .rp-h2 {
+  margin: 22px 0 10px;
+  padding-left: 10px;
+  border-left: 3px solid #b08d2f;
+  font-size: 1.02rem;
+  font-weight: 600;
+}
+.market-agent-preview-body .rp-h3 { margin: 16px 0 8px; color: #16374f; font-size: .94rem; font-weight: 600; }
+.market-agent-preview-body .rp-h4 { margin: 14px 0 6px; color: #33556b; font-size: .9rem; font-weight: 600; }
+.market-agent-preview-body .rp-h5,
+.market-agent-preview-body .rp-h6 { margin: 12px 0 6px; color: #33556b; font-size: .88rem; font-weight: 600; }
+.market-agent-preview-body .rp-p { margin: 0 0 12px; }
+.market-agent-preview-body .rp-list { margin: 0 0 12px; padding-left: 20px; }
+.market-agent-preview-body .rp-list li { margin-bottom: 4px; }
+.market-agent-preview-body .rp-table-wrap {
+  margin: 0 0 14px;
+  border: 1px solid #e2eaf2;
+  border-radius: 8px;
+  overflow-x: auto;
+}
+.market-agent-preview-body .rp-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.market-agent-preview-body .rp-table th { background: #f4f8fb; color: #0a2946; font-weight: 600; text-align: left; }
+.market-agent-preview-body .rp-table th,
+.market-agent-preview-body .rp-table td { padding: 8px 10px; border-bottom: 1px solid #eef3f8; white-space: nowrap; }
+.market-agent-preview-body .rp-table tr:last-child td { border-bottom: none; }
+.market-agent-preview-body .rp-rule { margin: 16px 0; border: none; border-top: 1px solid #eef3f8; }
+.market-agent-preview-body .rp-pre {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f7fafc;
+  font-size: .8rem;
+  overflow-x: auto;
+}
+.market-agent-preview-body strong { color: #0a2946; }
+.market-agent-preview-hint { margin: 0; padding: 0 16px 14px; color: #7b8d9e; font-size: .74rem; line-height: 1.5; }
+.market-agent-quote-btn {
+  position: absolute;
+  z-index: 5;
+  padding: 5px 12px;
+  border: none;
+  border-radius: 999px;
+  background: #0a2946;
+  color: #ffffff;
+  font-size: .74rem;
+  line-height: 1.4;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(10, 41, 70, 0.18);
+}
+.market-agent-quote-btn[hidden] { display: none; }
+.market-agent-quote {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 24px 12px;
+  padding: 10px 14px;
+  border: 1px solid #e6dcc0;
+  border-left: 3px solid #b08d2f;
+  border-radius: 8px;
+  background: #fffdf6;
+}
+.market-agent-quote[hidden] { display: none; }
+.market-agent-quote-label { flex: none; color: #8a6d1f; font-size: .74rem; font-weight: 600; }
+.market-agent-quote-text {
+  flex: 1 1 auto;
+  color: #4a4132;
+  font-size: .8rem;
+  line-height: 1.6;
+  max-height: 4.8em;
+  overflow: hidden;
+}
+.market-agent-quote-remove {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #8a6d1f;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+@media (max-width: 768px) {
+  .market-agent-preview { margin-inline: 16px; }
+  .market-agent-preview-body { max-height: 420px; padding: 14px 16px; }
+  .market-agent-quote { margin-inline: 16px; }
+  .market-agent-quote-text { max-height: 3.2em; }
+}

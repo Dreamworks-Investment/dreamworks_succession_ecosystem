@@ -22,6 +22,8 @@
     pendingExportFormat: '',
     // 分章生成后的全文体检结果（章数、表格数、红线命中、问题清单），导出前提示用
     composedInspection: null,
+    // 从预览里选中的原文，发问时作为引用带上；发完即清，不影响报告本身
+    quote: '',
     reportVersion: '',
     reportMode: ''
   };
@@ -713,12 +715,110 @@
     }
   }
 
+  // 报告预览：先在网页里读，再选中一段问。正文与导出用同一份（reportFullText），
+  // 所以屏幕上看到的就是导出得到的，不会出现「预览一套、文件一套」。
+  function renderPreview() {
+    const panel = get('market-agent-preview');
+    const body = get('market-agent-preview-body');
+    const meta = get('market-agent-preview-meta');
+    if (!panel || !body) return;
+    const text = reportFullText();
+    if (!text) {
+      panel.hidden = true;
+      body.textContent = '';
+      return;
+    }
+    const api = typeof window.MGCReportPreview === 'object' && window.MGCReportPreview ? window.MGCReportPreview : null;
+    if (api) {
+      body.innerHTML = api.toHTML(text);
+      if (meta) {
+        meta.textContent = `${api.countChars(text).toLocaleString('zh-CN')} 字 · ${api.chapterCount(text)} 节 · ${api.countTables(text)} 表`;
+      }
+    } else {
+      body.textContent = text;
+    }
+    panel.hidden = false;
+    // 刚生成完直接展开，用户要看的就是这份东西；之后他可以自己收起
+    panel.open = true;
+    hideQuoteButton();
+  }
+
+  function hideQuoteButton() {
+    const button = get('market-agent-quote-btn');
+    if (!button) return;
+    button.hidden = true;
+    button.dataset.quote = '';
+  }
+
+  function setQuote(text) {
+    state.quote = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 800);
+    const box = get('market-agent-quote');
+    const label = get('market-agent-quote-text');
+    if (label) {
+      label.textContent = state.quote.length > 120 ? `${state.quote.slice(0, 120)}…` : state.quote;
+    }
+    if (box) box.hidden = !state.quote;
+  }
+
+  function clearQuote() {
+    state.quote = '';
+    const box = get('market-agent-quote');
+    if (box) box.hidden = true;
+  }
+
+  // 发问时把引用拼进提示词；界面上只显示用户自己写的问句，不显示这一大坨
+  function composeQuestion(value) {
+    const question = String(value || '').trim();
+    const quote = String(state.quote || '').trim();
+    if (!quote) return question;
+    return [
+      '下面是我从刚生成的报告里引出来的原文（只做理解，不要改写报告）：',
+      '"""',
+      quote,
+      '"""',
+      '',
+      `问题：${question || '这段话是什么意思？用大白话解释，并说明它对结论的影响。'}`
+    ].join('\n');
+  }
+
+  function handlePreviewSelection() {
+    const body = get('market-agent-preview-body');
+    const wrap = get('market-agent-preview-wrap');
+    const button = get('market-agent-quote-btn');
+    if (!body || !wrap || !button) return;
+    const selection = window.getSelection();
+    const text = selection ? String(selection).trim() : '';
+    if (!selection || !selection.rangeCount || text.length < 8) {
+      hideQuoteButton();
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    if (!body.contains(range.commonAncestorContainer)) {
+      hideQuoteButton();
+      return;
+    }
+    // 用视口坐标算，不受预览区内部滚动影响；一滚就收起来，免得按钮漂在错位置
+    const rect = range.getBoundingClientRect();
+    const wrapRect = wrap.getBoundingClientRect();
+    button.hidden = false;
+    button.dataset.quote = text;
+    button.textContent = `问这段（${text.length} 字）`;
+    button.style.top = `${Math.max(2, rect.top - wrapRect.top - 38)}px`;
+    button.style.left = `${Math.max(6, Math.min(rect.left - wrapRect.left, wrapRect.width - 150))}px`;
+  }
+
   // 报告生成完才出现的追问入口：客户看不懂报告时可以直接问，不用重跑一遍。
   // 追问走的还是同一个云端会话，底稿和刚生成的正文都在上下文里，所以它答得出细节。
   function showFollowUps(show) {
     const box = get('market-agent-followups');
     if (box) box.hidden = !show;
-    if (!show) clearShots();
+    if (!show) {
+      clearShots();
+      clearQuote();
+      const panel = get('market-agent-preview');
+      if (panel) panel.hidden = true;
+      hideQuoteButton();
+    }
   }
 
   // 追问可以贴截图：报告哪一段看不懂，截下来直接问最快。
@@ -816,12 +916,13 @@
 
   async function askFollowUp(text) {
     const value = String(text || '').trim();
-    if (!value || !state.sessionId || state.busy) return;
+    if ((!value && !state.quote) || !state.sessionId || state.busy) return;
     const input = get('market-agent-input');
     if (input) input.value = '';
     const images = await collectShots();
+    const prompt = composeQuestion(value);
     // 不传 asReport：这轮只做解释，答案不会并入导出正文
-    streamPrompt(value, value, {
+    streamPrompt(prompt, value || '（就选中的这段提问）', {
       progress: true,
       images,
       progressLabel: images.length ? '正在看截图…' : '正在整理回答…',
@@ -830,6 +931,7 @@
         ? '带截图的提问要 1–2 分钟（模型要读图），请不要关闭页面。'
         : '追问通常 20–60 秒，请不要关闭页面。'
     });
+    clearQuote();
   }
 
   async function streamPrompt(prompt, displayText, options = {}) {
@@ -1160,8 +1262,8 @@
     event.preventDefault();
     const input = get('market-agent-input');
     const value = (input?.value || '').trim();
-    // 只贴了截图、没打字也允许发送，但提示一句，否则模型不知道你想问什么
-    if (!value && !pendingShots.length) return;
+    // 只贴了截图、只选了引用、没打字，都允许发送；模型至少知道你在问什么
+    if (!value && !pendingShots.length && !state.quote) return;
     if (state.busy) return;
     if (REQUIRE_REPORT_FILE && !hasReportFile()) {
       syncSendState();
@@ -1173,8 +1275,10 @@
       // 先把本地文件真正送进服务端 workspace，再发送提问。
       await uploadAttachments();
       const images = await collectShots();
+      const prompt = composeQuestion(value);
+      const shown = value || (images.length ? '（截图提问）' : '（就选中的这段提问）');
       if (images.length) {
-        await streamPrompt(value || '这张截图里我圈出来的内容是什么意思？', value || '（截图提问）', {
+        await streamPrompt(prompt, shown, {
           progress: true,
           images,
           progressLabel: '正在看截图…',
@@ -1182,8 +1286,9 @@
           progressHint: '带截图的提问要 1–2 分钟（模型要读图），请不要关闭页面。'
         });
       } else {
-        await streamPrompt(value, value);
+        await streamPrompt(prompt, shown);
       }
+      clearQuote();
     } catch (error) {
       if (input && !input.value) input.value = value;
       appendMessage('error', error.message || '附件上传失败，请重试。');
@@ -1250,8 +1355,9 @@
         return;
       }
       runExport(format);
-      // 正文已经在会话里了，把追问入口放出来——客户看不懂时能直接问，不用重跑
+      // 正文已经在会话里了，把追问入口和预览放出来——看不懂时能选中一段直接问
       showFollowUps(true);
+      renderPreview();
       setGenerateFeedback(format === 'pdf'
         ? '报告正文已生成，打印面板已打开；选择「另存为 PDF」即可保存。'
         : `报告正文已生成，.${format} 文件已开始下载。`);
@@ -1526,6 +1632,21 @@
       event.preventDefault();
       addShots(files);
     });
+    // 预览里选中一段 → 冒出「问这段」按钮 → 点一下把它变成引用条
+    const previewBody = get('market-agent-preview-body');
+    previewBody?.addEventListener('mouseup', handlePreviewSelection);
+    previewBody?.addEventListener('touchend', () => window.setTimeout(handlePreviewSelection, 30));
+    previewBody?.addEventListener('scroll', hideQuoteButton, { passive: true });
+    get('market-agent-quote-btn')?.addEventListener('click', event => {
+      const quote = event.currentTarget?.dataset?.quote || '';
+      if (quote) {
+        setQuote(quote);
+        window.getSelection()?.removeAllRanges();
+        hideQuoteButton();
+        get('market-agent-input')?.focus();
+      }
+    });
+    get('market-agent-quote-remove')?.addEventListener('click', clearQuote);
     get('market-agent-form')?.addEventListener('submit', onSubmit);
     get('market-agent-back')?.addEventListener('click', returnToLaunch);
     get('market-agent-end')?.addEventListener('click', () => void endSession(false));

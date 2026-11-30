@@ -327,11 +327,44 @@ assert(
 );
 
 
+/* ---------------- 网页内预览 + 选中一段就问 ---------------- */
+
 const cssVersion = htmlSrc.match(/value-agent-websdk\.css\?v=(\d+)/);
 assert(cssVersion, "index.html 里找不到样式版本号");
 if (cssVersion) {
-  assert(Number(cssVersion[1]) >= 15, `样式改了必须升版本号，当前 v=${cssVersion[1]}`);
+  assert(Number(cssVersion[1]) >= 16, `样式改了必须升版本号，当前 v=${cssVersion[1]}`);
 }
+
+assert(htmlSrc.includes('id="market-agent-preview"'), "要有报告预览容器");
+assert(
+  /id="market-agent-preview"[^>]*hidden/.test(htmlSrc) || /hidden[^>]*id="market-agent-preview"/.test(htmlSrc),
+  "预览默认收起，没报告时不占地方"
+);
+assert(htmlSrc.includes('id="market-agent-preview-body"'), "预览要有正文容器");
+assert(htmlSrc.includes('id="market-agent-quote-btn"'), "选中后要有「问这段」按钮");
+assert(htmlSrc.includes('id="market-agent-quote"'), "要有引用条，让用户看到自己引了哪段");
+assert(
+  htmlSrc.indexOf("js/report-preview.js") > 0 && htmlSrc.indexOf("js/report-preview.js") < htmlSrc.indexOf("js/market-agent.js"),
+  "预览渲染器必须在 market-agent 之前加载"
+);
+
+assert(frontSrc.includes("function renderPreview("), "要有渲染入口");
+assert(frontSrc.includes("window.MGCReportPreview"), "要用预览渲染器，而不是把 markdown 原样塞进去");
+assert(frontSrc.includes("renderPreview();"), "生成完成后要真的渲染预览");
+assert(frontSrc.includes("function composeQuestion("), "引用要拼进提示词");
+assert(frontSrc.includes("function handlePreviewSelection("), "要处理预览里的选区");
+assert(frontSrc.includes("getRangeAt(0)"), "选区要拿到具体范围才能定位按钮");
+assert(
+  frontSrc.includes("不要改写报告"),
+  "引用提问必须明确告诉模型只做解释、别改写报告"
+);
+assert(
+  (frontSrc.match(/composeQuestion\(/g) || []).length >= 3,
+  "两个发送入口（输入框、追问按钮）都要走同一套引用拼装"
+);
+assert(frontSrc.includes("clearQuote()"), "发完要清掉引用，不能挂到下一句上");
+assert(htmlSrc.includes("不会改动报告本身"), "界面上要写明：提问不改报告");
+
 
 if (failures.length) {
   console.error("分章逻辑自检未通过：");

@@ -14,7 +14,7 @@
 <link href="css/strategy-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/strategy-auth.css?v=1" rel="stylesheet"/>
 <link href="css/value-investment-intro.css?v=2" rel="stylesheet"/>
-<link href="css/value-agent-websdk.css?v=15" rel="stylesheet"/>
+<link href="css/value-agent-websdk.css?v=16" rel="stylesheet"/>
 <link href="css/service-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/wealth-diagnosis.css?v=2" rel="stylesheet"/>
 <link href="css/wealth-agent.css?v=2" rel="stylesheet"/>
@@ -2331,6 +2331,22 @@
 </div>
 <p aria-live="polite" class="market-agent-generate-feedback" id="market-agent-generate-feedback">.docx / .html / .md 生成后自动下载；.pdf 会打开打印面板供你另存。</p>
 </section>
+<details class="market-agent-preview" hidden id="market-agent-preview">
+<summary>
+<span class="market-agent-preview-title">报告预览</span>
+<span class="market-agent-preview-meta" id="market-agent-preview-meta"></span>
+</summary>
+<div class="market-agent-preview-wrap" id="market-agent-preview-wrap">
+<div class="market-agent-preview-body" id="market-agent-preview-body"></div>
+<button class="market-agent-quote-btn" hidden id="market-agent-quote-btn" type="button">问这段</button>
+</div>
+<p class="market-agent-preview-hint">用鼠标选中任意一段，点「问这段」就能让它解释——提问不会改动报告本身。</p>
+</details>
+<div class="market-agent-quote" hidden id="market-agent-quote">
+<span class="market-agent-quote-label">引用报告</span>
+<span class="market-agent-quote-text" id="market-agent-quote-text"></span>
+<button aria-label="取消引用" class="market-agent-quote-remove" id="market-agent-quote-remove" type="button">×</button>
+</div>
 <div class="market-agent-followups" hidden id="market-agent-followups">
 <p class="market-agent-followups-title">报告已生成，还有看不懂的地方可以直接问它</p>
 <div class="market-agent-shots" hidden id="market-agent-shots"></div>
@@ -3356,7 +3372,8 @@
 <!-- STRATEGY_AGENT_PROTECTED_END -->
 <script type="module" src="js/value-agent-websdk.js?v=1"></script>
 <script src="js/report-export.js?v=1"></script>
-<script src="js/market-agent.js?v=21"></script>
+<script src="js/report-preview.js?v=1"></script>
+<script src="js/market-agent.js?v=22"></script>
 <script type="module" src="js/service-agent-websdk.js?v=2"></script>
 <script src="js/academy-assessment.js"></script>
 <script src="js/final-business-pages.js?v=6"></script>
