@@ -41,4 +41,15 @@ assert(Buffer.isBuffer(buf), 'renderReportDocx 必须返回 Buffer');
 assert(buf.length > 2000, `最小报告不应小于 2KB，实际 ${buf.length}`);
 assert(buf[0] === 0x50 && buf[1] === 0x4b, 'docx 必须是合法 zip（PK 头）');
 
+// 前端接线：生成 .docx 必须优先走服务端完整排版，失败才回退浏览器光板
+const html = read('index.html');
+const client = read('js/market-agent.js');
+assert(html.includes('id="market-agent-company"'), '生成区必须有标的公司名称输入（封面与文件名依赖它）');
+assert(client.includes('downloadDocxViaServer'), 'docx 导出必须先尝试服务端排版');
+assert(client.includes('`${API}/report/render`'), 'docx 导出必须调用 /report/render');
+assert(client.includes('api.downloadDocx(payload)'), '服务端不可用时必须保留浏览器端回退');
+assert(client.includes('请先填写标的公司名称'), '缺少公司名必须在前端拦截并提示');
+assert(/market-agent\.js\?v=(\d+)/.test(html) && Number(RegExp.$1) >= 14, 'market-agent.js 版本号必须升级（防旧缓存）');
+assert(/value-agent-websdk\.css\?v=(\d+)/.test(html) && Number(RegExp.$1) >= 9, 'css 版本号必须升级（防旧缓存）');
+
 console.log(`PASS report-api（冒烟输出 ${buf.length} 字节）`);

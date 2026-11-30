@@ -452,6 +452,56 @@
     if (formatsLabel) formatsLabel.textContent = `已选择${label} · 请选择文件格式`;
   }
 
+  /* 导出区与生成区共用 runExport，两处反馈条都要更新。 */
+  function reportFeedback(text, isError) {
+    setExportFeedback(text, isError);
+    setGenerateFeedback(text, isError);
+  }
+
+  /* 生成 docx 走服务端完整排版（封面 / 报告说明 / 目录域 / 表格 / 页码），
+   * 浏览器里那份 report-export.js 只能拼光板，客户拿到手不能用。
+   * 服务端不可用时回退本地版式，不让访客卡死在这一步。 */
+  async function downloadDocxViaServer(payload, api) {
+    const company = (get('market-agent-company')?.value || '').trim();
+    if (!company) {
+      reportFeedback('请先填写标的公司名称，封面与文件名都要用到。', true);
+      get('market-agent-company')?.focus();
+      return;
+    }
+    const versionLabel = payload.version === 'brief' ? '简版' : '详版';
+    reportFeedback(`正在按完整版式排版（${versionLabel}）…`);
+    try {
+      const response = await fetch(`${API}/report/render`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          markdown: payload.body,
+          company,
+          series: '经典狠值系列',
+          versionLabel,
+          sessionId: payload.sessionId || ''
+        })
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        throw new Error(detail?.error?.message || `服务端返回 ${response.status}`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${company}_${versionLabel}.docx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      reportFeedback(`已按完整版式生成 .docx（${versionLabel}）：封面、报告说明、目录、页码齐全，用 Word 打开目录会自动刷新。`, false);
+    } catch (error) {
+      api.downloadDocx(payload);
+      reportFeedback(`服务端排版不可用（${error.message}），已改用浏览器内置版式导出，不含封面与目录。`, true);
+    }
+  }
+
   function runExport(format) {
     const api = exporter();
     if (!api) {
@@ -470,7 +520,7 @@
     try {
       if (format === 'md') api.downloadMarkdown(payload);
       else if (format === 'html') api.downloadHtml(payload);
-      else if (format === 'docx') api.downloadDocx(payload);
+      else if (format === 'docx') { downloadDocxViaServer(payload, api); return; }
       else if (format === 'pdf') {
         const result = api.printPdf(payload);
         if (!result.ok) {

@@ -275,6 +275,10 @@
 .market-agent-generate-kicker { margin: 0 0 6px; color: #9a7422; font-size: .62rem; font-weight: 800; letter-spacing: .2em; }
 .market-agent-generate h5 { margin: 0 0 8px; color: #0a2946; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 1rem; }
 .market-agent-generate-summary { margin: 0 0 12px; color: #52687c; font-size: .76rem; }
+.market-agent-company-field { display: block; margin: 0 0 12px; }
+.market-agent-company-field span { display: block; margin-bottom: 6px; color: #52687c; font-size: .72rem; }
+.market-agent-company-field input { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid #cfdae4; border-radius: 8px; background: #fff; color: #0a2946; font-size: .82rem; }
+.market-agent-company-field input:focus { border-color: #b08d2f; outline: none; box-shadow: 0 0 0 3px rgba(176, 141, 47, .14); }
 .market-agent-generate-formats { display: flex; flex-wrap: wrap; gap: 10px; }
 .market-agent-generate-format {
   flex: 1 1 120px;

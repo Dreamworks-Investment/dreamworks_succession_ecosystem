@@ -14,7 +14,7 @@
 <link href="css/strategy-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/strategy-auth.css?v=1" rel="stylesheet"/>
 <link href="css/value-investment-intro.css?v=2" rel="stylesheet"/>
-<link href="css/value-agent-websdk.css?v=8" rel="stylesheet"/>
+<link href="css/value-agent-websdk.css?v=9" rel="stylesheet"/>
 <link href="css/service-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/wealth-diagnosis.css?v=2" rel="stylesheet"/>
 <link href="css/wealth-agent.css?v=2" rel="stylesheet"/>
@@ -2288,6 +2288,10 @@
 <p class="market-agent-generate-kicker">ONE-CLICK DELIVERY</p>
 <h5 id="market-agent-generate-title">选择格式，直接生成报告</h5>
 <p aria-live="polite" class="market-agent-generate-summary" id="market-agent-generate-summary">请先选择报告模式并上传底稿。</p>
+<label class="market-agent-company-field" for="market-agent-company">
+<span>标的公司名称（封面与文件名用，必填）</span>
+<input id="market-agent-company" maxlength="40" placeholder="例如：深圳市芯美瑞达科技有限公司" type="text" autocomplete="off"/>
+</label>
 <div aria-label="直接生成报告格式" class="market-agent-generate-formats" role="group">
 <button class="market-agent-generate-format" data-generate-format="docx" disabled type="button">生成 .docx</button>
 <button class="market-agent-generate-format" data-generate-format="pdf" disabled type="button">生成 .pdf</button>
@@ -3305,7 +3309,7 @@
 <!-- STRATEGY_AGENT_PROTECTED_END -->
 <script type="module" src="js/value-agent-websdk.js?v=1"></script>
 <script src="js/report-export.js?v=1"></script>
-<script src="js/market-agent.js?v=13"></script>
+<script src="js/market-agent.js?v=14"></script>
 <script type="module" src="js/service-agent-websdk.js?v=2"></script>
 <script src="js/academy-assessment.js"></script>
 <script src="js/final-business-pages.js?v=6"></script>
