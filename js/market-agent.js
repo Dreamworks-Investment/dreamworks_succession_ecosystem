@@ -173,6 +173,16 @@
     if (launch) launch.hidden = true;
     if (coming) coming.hidden = true;
     if (consoleEl) consoleEl.hidden = true;
+    /* 回到选择页等同于放弃当前这轮选择：清掉模块/版本的选中态与版本步骤，
+       否则再次进入时会看到上次的高亮残留。 */
+    state.pendingReportType = '';
+    state.pendingReportVersion = '';
+    state.pendingExportFormat = '';
+    document.querySelectorAll('[data-market-report], [data-market-version]').forEach(button => {
+      button.classList.remove('is-selected');
+    });
+    const versionStep = get('market-agent-version-step');
+    if (versionStep) versionStep.hidden = true;
     if (options.scroll !== false && hub) hub.scrollIntoView({ behavior: 'auto', block: 'start' });
   }
 

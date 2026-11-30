@@ -62,4 +62,9 @@ assert(launchTag.includes('hidden'), '模块选择层默认收起，避免与选
 assert(client.includes('function marketShowHub(') && client.includes('window.marketShowHub = marketShowHub'), '必须能返回选择页');
 assert(client.includes('marketShowHub({ scroll: false })'), '进入市场专员时默认落在选择页');
 
+// 模块选择层的「返回」必须回到上一层（两个窗口），不能直接跳回狠值投资首页
+const returnBtn = html.match(/<button[^>]*class="market-report-return"[^>]*>/)?.[0] || '';
+assert(returnBtn.includes('marketShowHub()'), '模块选择层的返回必须回到上一层');
+assert(!returnBtn.includes('marketShowIntro'), '模块选择层的返回不得直接跳回狠值投资首页');
+
 console.log(`PASS report-api（冒烟输出 ${buf.length} 字节）`);
