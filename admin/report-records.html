@@ -33,6 +33,9 @@
     tbody tr:hover{background:#efe8d8}
     tbody tr.is-active{background:#e8ddc4}
     td.num{white-space:nowrap;font-variant-numeric:tabular-nums}
+    td.act{width:70px;text-align:right;white-space:nowrap}
+    button.danger{background:transparent;border:1px solid #cbb0ac;color:#9c3c34;padding:5px 10px;font-size:12px;border-radius:6px;font-weight:600}
+    button.danger:hover{background:#f7e9e6;border-color:#b5726c}
     .empty{padding:28px 10px;color:var(--muted);font-size:13px}
     #detail{margin-top:22px;border-top:1px solid var(--line);padding-top:18px}
     #detail[hidden]{display:none}
@@ -76,16 +79,16 @@
     </section>
 
     <section id="records" hidden>
-      <p class="hint" id="records-hint">最近 24 小时的转换记录。过期正文和索引会自动清掉，不留档。</p>
+      <p class="hint" id="records-hint">所有转换记录都留在这里，不会自动清。要删某一条，点行尾的「删除」。</p>
       <table>
         <thead>
           <tr>
-            <th>时间</th><th>客户底稿</th><th>模式</th><th>字数</th><th>表格</th><th>耗时</th>
+            <th>时间</th><th>客户底稿</th><th>模式</th><th>字数</th><th>表格</th><th>耗时</th><th></th>
           </tr>
         </thead>
         <tbody id="records-body"></tbody>
       </table>
-      <p class="empty" id="records-empty" hidden>这 24 小时还没有人转过报告。</p>
+      <p class="empty" id="records-empty" hidden>还没有人转过报告。</p>
       <div id="detail" hidden>
         <p class="meta" id="detail-meta"></p>
         <div id="detail-body"></div>
@@ -182,6 +185,17 @@
             tr.appendChild(td);
           });
           tr.title = ago(row.ts);
+          // 删除单独一列，和"点行看正文"分开，免得点错
+          var actionCell = document.createElement('td');
+          actionCell.className = 'act';
+          var removeButton = document.createElement('button');
+          removeButton.type = 'button';
+          removeButton.className = 'danger';
+          removeButton.dataset.remove = row.id;
+          removeButton.textContent = '删除';
+          removeButton.title = '删掉这条记录（正文一起删）';
+          actionCell.appendChild(removeButton);
+          tr.appendChild(actionCell);
           tbody.appendChild(tr);
         });
       }
@@ -198,14 +212,39 @@
           .then(function (body) {
             if (!body) return;
             showRecords();
-            if (body.retentionHours) {
-              hint.textContent = '最近 ' + body.retentionHours + ' 小时的转换记录。过期正文和索引会自动清掉，不留档。';
-            }
+            hint.textContent = body.permanent || !body.retentionHours
+              ? '所有转换记录都留在这里，不会自动清。要删某一条，点行尾的「删除」。'
+              : '最近 ' + body.retentionHours + ' 小时的转换记录，过期自动清。';
             render(body.records);
             if (!silent) loginMessage.textContent = '';
           })
           .catch(function (error) {
             if (!silent) loginMessage.textContent = error.message || '读取失败，请重试。';
+          });
+      }
+
+      function removeRecord(id, company, button) {
+        var label = company ? '「' + company + '」这份报告' : '这条记录';
+        if (!window.confirm('确认删除' + label + '？正文会一起删掉，删了不能恢复。')) return;
+        button.disabled = true;
+        button.textContent = '删除中…';
+        fetch(API + '/records/' + encodeURIComponent(id), { method: 'DELETE', headers: { Accept: 'application/json' } })
+          .then(function (response) {
+            if (response.status === 401) { showGate('登录已过期，请重新输入口令。'); return null; }
+            return response.json().then(function (body) {
+              if (!response.ok) throw new Error((body.error && body.error.message) || '删除失败。');
+              return body;
+            });
+          })
+          .then(function (body) {
+            if (!body) return;
+            if (activeId === id) { activeId = ''; detail.hidden = true; detailBody.innerHTML = ''; }
+            return load(true);
+          })
+          .catch(function (error) {
+            button.disabled = false;
+            button.textContent = '删除';
+            window.alert(error.message || '删除失败，请重试。');
           });
       }
 
@@ -245,6 +284,13 @@
       }
 
       tbody.addEventListener('click', function (event) {
+        var removeButton = event.target.closest('[data-remove]');
+        if (removeButton) {
+          event.stopPropagation();
+          var rowData = rows.filter(function (item) { return item.id === removeButton.dataset.remove; })[0];
+          removeRecord(removeButton.dataset.remove, rowData ? rowData.company : '', removeButton);
+          return;
+        }
         var tr = event.target.closest('tr');
         if (!tr || !tr.dataset.id) return;
         openRecord(tr.dataset.id);

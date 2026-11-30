@@ -182,12 +182,13 @@ async function consumeSse(body, onEnvelope) {
 }
 
 class AcpConnection {
-  constructor({ url, token, fetchImpl, rpcTimeoutMs, noTextGraceMs }) {
+  constructor({ url, token, fetchImpl, rpcTimeoutMs, noTextGraceMs, modelId = "" }) {
     this.url = url;
     this.token = token;
     this.fetchImpl = fetchImpl;
     this.rpcTimeoutMs = rpcTimeoutMs;
     this.noTextGraceMs = noTextGraceMs;
+    this.modelId = modelId;
     this.connectionId = "";
     this.rpcId = 0;
     this.pending = new Map();
@@ -465,6 +466,22 @@ class AcpConnection {
     }
   }
 
+  /**
+   * 钉住模型。不指定时云端按任务自己挑（实测会给 glm-5.3-flash），
+   * 研报改写要前后一致，所以市场专员这条路显式指定。
+   * 失败只记 warning：宁可继续跑默认模型，也不要让访客卡住。
+   */
+  async setModel(sessionId, trace) {
+    const modelId = String(this.modelId || "").trim();
+    if (!modelId) return;
+    try {
+      await this.rpc("session/set_model", { sessionId, modelId }, 20_000, trace);
+      trace?.event("acp.session.model", "success", { modelId });
+    } catch (error) {
+      trace?.event("acp.session.model", "warning", { modelId, errorCode: error.code });
+    }
+  }
+
   async prompt(sessionId, text, emit, trace, options = {}) {
     if (this.activeTurn) {
       throw new WorkBuddyError("上一轮专家诊断尚未结束，请稍候。", 409, "PROMPT_IN_PROGRESS");
@@ -479,6 +496,8 @@ class AcpConnection {
       trace?.event("acp.reconnect", "start", { reason: "notification_channel_inactive" });
       await this.connect(trace);
       activeSessionId = await this.initializeAndLoad(sessionId, trace);
+      // 重连后会话是重新 load 出来的，模型会回到云端默认，这里再钉一次
+      await this.setModel(activeSessionId, trace);
     }
     const turn = {
       emit,
@@ -716,6 +735,10 @@ export function createWealthAgentService({
     // 本地演示时的模拟回复口径：wealth = 身家诊断，market = 市场专员
     mockProfile: (env.WORKBUDDY_MOCK_PROFILE || "wealth").trim().toLowerCase(),
     acpMode: env.WORKBUDDY_ACP_MODE || "default",
+    // 指定本轮会话用哪个模型（ACP session/set_model）。留空则听云端默认（auto）。
+    // 云端会按任务自动挑模型，实测市场专员被分到 glm-5.3-flash；
+    // 研报改写要稳定口径，所以市场侧在 server.js 里显式钉成 deepseek-v4.1-flash。
+    modelId: (env.WORKBUDDY_MODEL_ID || "").trim(),
     // 专家规则注入开关：默认开；设成 off 则完全不注入（真专家发布后用它关掉）。
     reportSpecEnabled: String(env.MARKET_REPORT_SPEC || "").trim().toLowerCase() !== "off",
     runtimeTimeoutMs: safeNumber(env.WORKBUDDY_RUNTIME_TIMEOUT_MS, 50_000),
@@ -779,7 +802,9 @@ export function createWealthAgentService({
       integrationRevision: "runtime-oauth-diagnostics-v5",
       agentId: config.agentId,
       agentName: config.agentName,
-      sourceApp: config.sourceApp
+      sourceApp: config.sourceApp,
+      // 钉住的模型；空串表示听云端默认（auto）。实际生效的模型以用量台账里记的为准。
+      model: config.modelId || "auto"
     };
   }
 
@@ -1024,11 +1049,13 @@ export function createWealthAgentService({
       token: acpLink.token,
       fetchImpl,
       rpcTimeoutMs: config.rpcTimeoutMs,
-      noTextGraceMs: config.noTextGraceMs
+      noTextGraceMs: config.noTextGraceMs,
+      modelId: config.modelId
     });
     await acp.connect(trace);
     const acpSessionId = await acp.initializeAndLoad(runtimeId, trace);
     await acp.setMode(acpSessionId, config.acpMode, trace);
+    await acp.setModel(acpSessionId, trace);
     return { runtimeId, acpSessionId, acp };
   }
 

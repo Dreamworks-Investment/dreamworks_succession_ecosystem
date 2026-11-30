@@ -79,7 +79,10 @@ assert(admin.includes('ADMIN_AUTH_REQUIRED'), '未登录必须 401');
 assert(admin.includes('HttpOnly') && admin.includes('SameSite=Strict'), '管理 cookie 必须 HttpOnly + SameSite=Strict');
 assert(admin.includes('if (isSecureRequest(req)) attributes.push("Secure")'), 'HTTPS 下必须带 Secure');
 assert(admin.includes('timingSafeEqual'), '口令比较必须定时安全，别用 === 比');
-assert(!admin.includes('delete') && !admin.includes('DELETE'), '管理接口必须只读，不提供删除');
+// 允许删单条（管理者要求），但不许有批量/清空/改写的口子
+assert(!/method === "PUT"|method === "PATCH"/.test(admin), '管理接口不得提供修改');
+assert(admin.includes('req.method === "DELETE"') && admin.includes('archive.remove'), '只提供单条删除');
+assert(!/records\/all|clear|batchDelete|deleteAll/i.test(admin), '不得提供批量删除或清空');
 assert(admin.includes('market-admin:login') && admin.includes('10, 15 * 60 * 1000'), '登录必须限流，防爆破');
 
 // 页面本身不含数据，且明确要求口令
@@ -91,6 +94,14 @@ assert(
 assert(!page.includes('markdown"'), '页面不得内嵌任何报告正文');
 assert(page.includes('/js/report-preview.js'), '管理页必须复用访客侧同一套渲染，别两种排版');
 assert(page.includes('noindex'), '管理页不得被搜索引擎收录');
+
+// 保留策略（管理者 2026-12 决定）：永久保留 + 可手动删单条
+assert(!page.includes('24 小时'), '管理页不该再说 24 小时自动清（已改为永久保留）');
+assert(page.includes('不会自动清'), '要明确告诉管理员记录不会被自动清掉');
+assert(page.includes('data-remove'), '每条记录要有删除入口');
+assert(page.includes('window.confirm('), '删除前必须二次确认，误触不能直接删');
+assert(page.includes("method: 'DELETE'"), '删除必须走 DELETE 接口');
+assert(!/清空全部|批量删除/.test(page), '页面不提供清空/批量删除');
 
 /* ---------- 4. 归档真实行为 ---------- */
 
@@ -127,10 +138,25 @@ try {
   assert.equal(await store.read('../../etc/passwd'), null, '非法 id 必须拒绝');
   assert.equal(await store.read('123-abc'), null, '格式不符的 id 必须拒绝');
 
-  // 过期清理
+  // 默认永久保留：过了多久都不许自己消失
+  const permanent = createReportArchive({ root: join(tmp, 'keep'), log: { warn() {} } });
+  const kept = await permanent.record({ markdown: '# 长期留存\n\n正文', mode: 'A', company: '长期' });
+  await permanent.purge();
+  assert.equal((await permanent.list()).length, 1, '默认永久保留，purge 不得按时间删记录');
+  assert(readdirSync(join(tmp, 'keep')).includes(`${kept.id}.md`), '永久保留的正文文件必须还在');
+  assert.equal(permanent.maxAgeMs, 0, 'maxAgeMs=0 表示不按时间清理');
+
+  // 手动删除：正文和索引一起删，重复删返回 false
+  assert.equal(await permanent.remove(kept.id), true, '手动删除应成功');
+  assert.equal((await permanent.list()).length, 0, '删完列表里不该还有它');
+  assert(!readdirSync(join(tmp, 'keep')).includes(`${kept.id}.md`), '正文文件必须一起删掉');
+  assert.equal(await permanent.remove(kept.id), false, '重复删除应返回 false，不能装作成功');
+  assert.equal(await permanent.remove('../../etc/passwd'), false, '非法 id 不许删任何东西');
+
+  // 配了保留期的实例才按时间清
   await new Promise(resolve => setTimeout(resolve, 1700));
   const purged = await store.purge();
-  assert.equal(purged.removed >= 2, true, '过期记录必须被清掉');
+  assert.equal(purged.removed >= 2, true, '配了保留期时过期记录必须被清掉');
   assert.equal((await store.list()).length, 0, '清理后列表必须为空');
   const leftOver = readdirSync(tmp).filter(name => name.endsWith('.md'));
   assert.equal(leftOver.length, 0, '过期正文文件必须真的删掉，不能只从索引里摘掉');
@@ -175,8 +201,9 @@ function makeHarness(env) {
   };
   const api = createReportAdminApi({
     archive: {
-      maxAgeMs: 24 * 60 * 60 * 1000,
+      maxAgeMs: 0,  // 永久保留（管理者要求）
       list: async () => [{ id: '1700000000000-abcdef12', ts: Date.now(), company: '圣得西', mode: 'C' }],
+      remove: async id => id === '1700000000000-abcdef12',
       read: async id => (id === '1700000000000-abcdef12'
         ? { id, ts: Date.now(), company: '圣得西', mode: 'C', markdown: '# 正文\n\n一句话。' }
         : null)
@@ -231,7 +258,8 @@ const configuredEnv = { MARKET_ADMIN_PASSWORD: 'admin-pass-2026' };
   await api(makeRequest({ cookie }), withCookie, '/api/market-admin/records');
   assert.equal(withCookie.statusCode, 200, '带 cookie 才给数据');
   assert.equal(withCookie.payload.records.length, 1, '应返回归档里的记录');
-  assert.equal(withCookie.payload.retentionHours, 24, '要告诉管理者保留多久');
+  assert.equal(withCookie.payload.permanent, true, '默认永久保留，要告诉管理员');
+  assert.equal(withCookie.payload.retentionHours, null, '永久保留时不该再报一个假的保留小时数');
 
   const detailRes = makeResponse();
   await api(makeRequest({ cookie }), detailRes, '/api/market-admin/records/1700000000000-abcdef12');
@@ -241,6 +269,20 @@ const configuredEnv = { MARKET_ADMIN_PASSWORD: 'admin-pass-2026' };
   const missing = makeResponse();
   await api(makeRequest({ cookie }), missing, '/api/market-admin/records/1700000000000-deadbeef');
   assert.equal(missing.statusCode, 404, '不存在的记录 404，别回空对象让人以为还有');
+
+  // 手动删除：必须带口令，删不掉要如实说
+  const deleteAnon = makeResponse();
+  await api(makeRequest({ method: 'DELETE' }), deleteAnon, '/api/market-admin/records/1700000000000-abcdef12');
+  assert.equal(deleteAnon.statusCode, 401, '没登录不许删');
+
+  const deleteOk = makeResponse();
+  await api(makeRequest({ method: 'DELETE', cookie }), deleteOk, '/api/market-admin/records/1700000000000-abcdef12');
+  assert.equal(deleteOk.statusCode, 200, '带口令应能删单条');
+  assert.equal(deleteOk.payload.id, '1700000000000-abcdef12', '返回被删的 id 便于前端对账');
+
+  const deleteMissing = makeResponse();
+  await api(makeRequest({ method: 'DELETE', cookie }), deleteMissing, '/api/market-admin/records/1700000000000-deadbeef');
+  assert.equal(deleteMissing.statusCode, 404, '删不存在的要 404，不能装作删了');
 
   // 伪造签名不行
   const forged = makeResponse();
@@ -328,10 +370,11 @@ const silentDiagnostics = {
 {
   const captured = [];
   const archive = {
-    maxAgeMs: 24 * 60 * 60 * 1000,
+    maxAgeMs: 0,
     record: async entry => { captured.push(entry); },
     list: async () => [],
-    read: async () => null
+    read: async () => null,
+    remove: async () => false
   };
   const agentService = {
     status: () => ({}),
@@ -391,11 +434,11 @@ const silentDiagnostics = {
     silentDiagnostics,
     '/api/market-agent',
     fileChannel,
-    { maxAgeMs: 86400000, record: async () => { throw new Error('disk full'); }, list: async () => [], read: async () => null }
+    { maxAgeMs: 0, record: async () => { throw new Error('disk full'); }, list: async () => [], read: async () => null, remove: async () => false }
   );
   console.warn = originalWarn;
   assert(brokenRes.writableEnded, '归档失败也必须正常收尾，不能让访客卡住');
   assert(brokenRes.chunks.join('').includes('"type":"done"'), '归档失败也要下发 done，前端才知道结束');
 }
 
-console.log('PASS report-admin（管理者看得到、访客看不到、24 小时后真删）');
+console.log('PASS report-admin（管理者看得到、访客看不到、永久保留但能手动删）');

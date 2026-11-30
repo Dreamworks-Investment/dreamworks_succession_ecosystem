@@ -393,4 +393,26 @@ const closed = await callApi(
 );
 assert.equal(closed.statusCode, 200);
 
+/* ---------------- 模型钉住（研报改写要口径稳定） ---------------- */
+
+// 云端默认 auto 会按任务自选模型，实测市场专员被分到 glm-5.3-flash。
+// 走 ACP 的 session/set_model 显式指定，实测云端回报的 model 与指定值一致。
+assert(agentSource.includes('"session/set_model"'), '必须通过 ACP session/set_model 指定模型');
+assert(agentSource.includes('async setModel(sessionId, trace)'), '要有统一的 setModel 入口');
+assert(
+  /await acp\.setModel\(acpSessionId, trace\)/.test(agentSource),
+  '新会话建好后必须立刻钉模型'
+);
+assert(
+  /activeSessionId = await this\.initializeAndLoad\(sessionId, trace\);\s*\n\s*\/\/[^\n]*\n\s*await this\.setModel\(activeSessionId, trace\)/.test(agentSource),
+  '断线重连后必须重新钉模型（load 出来的会话会回到云端默认）'
+);
+assert(serverSource.includes('WORKBUDDY_MODEL_ID: process.env.MARKET_WORKBUDDY_MODEL_ID || "deepseek-v4.1-flash"'),
+  '市场专员默认钉 deepseek-v4.1-flash（可用环境变量覆盖）');
+assert(agentSource.includes('model: config.modelId || "auto"'), '状态接口要能看出当前钉的是哪个模型');
+
+// 钉模型失败不能拦住访客：只记 warning，继续用云端默认跑
+const setModelBlock = agentSource.slice(agentSource.indexOf('async setModel(sessionId, trace)'));
+assert(/catch \(error\) \{[\s\S]{0,200}warning/.test(setModelBlock.slice(0, 900)), '钉模型失败只能记 warning，不能抛出去');
+
 console.log('WorkBuddy wealth-agent integration checks passed.');

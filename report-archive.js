@@ -6,7 +6,8 @@
  *   1. 每份成功生成的报告落一份 markdown + 一行索引；
  *   2. 只允许带管理口令的人通过只读页面查看，访客侧完全不暴露。
  *
- * 保留期 24 小时：过期正文删除、索引行重写，不留痕。
+ * 保留策略（2026-12 管理者决定）：永久保留，不按时间自动删；要删由管理员在页面上手动删。
+ * 但索引损坏的行、以及"只写了正文没写索引"的孤儿文件仍会自动清掉——那些是垃圾不是记录。
  * 正文是客户机密，所以不写日志、不进 trace、不在接口错误里回显。
  */
 import { randomUUID } from "node:crypto";
@@ -22,8 +23,10 @@ function countTables(markdown) {
 
 export function createReportArchive({
   root,
-  maxAgeMs = 24 * 60 * 60 * 1000,
-  maxEntries = 500,
+  // 0 = 永不按时间清理（管理者要求永久保留）。传毫秒数则按该时长自动清。
+  maxAgeMs = 0,
+  // 条数上限只是个安全阀，防止有人把磁盘刷满；正常用量一年也到不了。
+  maxEntries = 5000,
   log = console
 } = {}) {
   const dir = root;
@@ -49,14 +52,18 @@ export function createReportArchive({
     }
   }
 
-  /** 只剩 24 小时内的；顺带把过期正文和孤儿文件删掉。 */
+  /**
+   * 收拾垃圾，不是删记录：只有索引坏行、按时间过期的（若配了保留期）、
+   * 以及"有正文没索引"的孤儿文件会被清掉。正常记录永久保留。
+   */
   async function purge() {
     const entries = await readIndex();
     const now = Date.now();
     const fresh = [];
     let removed = 0;
     for (const entry of entries) {
-      if (!entry || !entry.ts || now - entry.ts > maxAgeMs) {
+      const expired = maxAgeMs > 0 && entry && entry.ts && now - entry.ts > maxAgeMs;
+      if (!entry || !entry.id || expired) {
         removed += 1;
         if (entry && entry.id && ID_RE.test(entry.id)) {
           await rm(join(dir, `${entry.id}.md`), { force: true }).catch(() => {});
@@ -129,8 +136,22 @@ export function createReportArchive({
     const entries = await readIndex();
     const now = Date.now();
     return entries
-      .filter(entry => entry && entry.ts && now - entry.ts <= maxAgeMs)
+      .filter(entry => entry && entry.ts && (maxAgeMs <= 0 || now - entry.ts <= maxAgeMs))
       .sort((a, b) => b.ts - a.ts);
+  }
+
+  /** 管理员手动删一条：正文和索引行一起删，删完不留空壳。 */
+  async function remove(id) {
+    const key = String(id || "");
+    if (!ID_RE.test(key)) return false;
+    const entries = await readIndex();
+    const kept = entries.filter(entry => entry.id !== key);
+    const existed = kept.length !== entries.length;
+    await rm(join(dir, `${key}.md`), { force: true });
+    if (existed) {
+      await writeFile(indexPath, kept.map(entry => JSON.stringify(entry)).join("\n") + (kept.length ? "\n" : ""), "utf8");
+    }
+    return existed;
   }
 
   async function read(id) {
@@ -152,5 +173,5 @@ export function createReportArchive({
     return timer;
   }
 
-  return { dir, maxAgeMs, record, list, read, purge, startAutoPurge };
+  return { dir, maxAgeMs, record, list, read, remove, purge, startAutoPurge };
 }

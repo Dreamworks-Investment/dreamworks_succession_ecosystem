@@ -5,7 +5,8 @@
  * 如果把记录挂在那把账号下面，等于把甲客户的底稿报告给乙客户看。
  * 所以这里强制走 MARKET_ADMIN_PASSWORD，与访客侧完全隔离。
  *
- * 只读：没有删除、没有修改、没有导出全量。
+ * 只读为主：能看列表、能看单条正文；唯一的写操作是"删掉某条"，
+ * 由管理员自己在页面上确认后删（不做批量、不做清空，误触也只丢一条）。
  * 未配置密码时一律 503，绝不"没配就放开"。
  */
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
@@ -159,7 +160,14 @@ export function createReportAdminApi({
     if (pathname === "/api/market-admin/records" && req.method === "GET") {
       if (!guard(req, res)) return true;
       const records = await archive.list();
-      sendJson(res, 200, { ok: true, records, retentionHours: Math.round(archive.maxAgeMs / 3600000) });
+      // 保留期：0（或负数）表示永久，由管理员手动删
+      const permanent = !(archive.maxAgeMs > 0);
+      sendJson(res, 200, {
+        ok: true,
+        records,
+        permanent,
+        retentionHours: permanent ? null : Math.round(archive.maxAgeMs / 3600000)
+      });
       return true;
     }
 
@@ -168,10 +176,26 @@ export function createReportAdminApi({
       if (!guard(req, res)) return true;
       const record = await archive.read(recordMatch[1]);
       if (!record) {
-        sendJson(res, 404, { ok: false, error: { code: "RECORD_NOT_FOUND", message: "这条记录已过期或不存在。" } });
+        sendJson(res, 404, { ok: false, error: { code: "RECORD_NOT_FOUND", message: "这条记录不存在或已被删除。" } });
         return true;
       }
       sendJson(res, 200, { ok: true, record });
+      return true;
+    }
+
+    // 手动删除：管理者自己点，删了就没了，所以前端必须先确认
+    if (recordMatch && req.method === "DELETE") {
+      if (!guard(req, res)) return true;
+      if (typeof archive.remove !== "function") {
+        sendJson(res, 501, { ok: false, error: { code: "NOT_SUPPORTED", message: "当前归档不支持删除。" } });
+        return true;
+      }
+      const removed = await archive.remove(recordMatch[1]);
+      if (!removed) {
+        sendJson(res, 404, { ok: false, error: { code: "RECORD_NOT_FOUND", message: "这条记录不存在或已被删除。" } });
+        return true;
+      }
+      sendJson(res, 200, { ok: true, id: recordMatch[1] });
       return true;
     }
 
