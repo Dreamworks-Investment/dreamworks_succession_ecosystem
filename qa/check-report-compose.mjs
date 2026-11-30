@@ -200,7 +200,7 @@ assert(frontSrc.includes("composedInspection"), "体检结果要留在前端状�
 const versionMatch = htmlSrc.match(/js\/market-agent\.js\?v=(\d+)/);
 assert(versionMatch, "index.html 里找不到 market-agent.js 的版本号");
 if (versionMatch) {
-  assert(Number(versionMatch[1]) >= 21, `前端脚本改了必须升版本号，当前 v=${versionMatch[1]}`);
+  assert(Number(versionMatch[1]) >= 23, `前端脚本改了必须升版本号，当前 v=${versionMatch[1]}`);
 }
 
 /* ---------------- 分章进度条（用户明确要求：不能让人以为卡死） ---------------- */
@@ -327,12 +327,40 @@ assert(
 );
 
 
+/* ---------------- 最近转换记录：只在本机浏览器，24 小时自动清 ---------------- */
+
+assert(htmlSrc.includes('id="market-agent-records"'), "入口页要有最近转换记录区");
+assert(
+  /id="market-agent-records"[^>]*hidden/.test(htmlSrc) || /hidden[^>]*id="market-agent-records"/.test(htmlSrc),
+  "没有记录时不占位置"
+);
+assert(htmlSrc.includes("24 小时后自动清理"), "要明确告诉用户保留多久，别让人以为长期存着");
+
+assert(frontSrc.includes("RECORD_TTL_MS = 24 * 60 * 60 * 1000"), "保留期必须是 24 小时");
+assert(frontSrc.includes("localStorage.getItem(RECORDS_KEY)"), "记录要存浏览器本地");
+assert(frontSrc.includes("function purgeRecords("), "要有一致的清理入口");
+assert(frontSrc.includes("purgeRecords()"), "渲染前要先按 TTL 清一遍");
+assert(frontSrc.includes("10 * 60 * 1000"), "页面开着不动也要定时清，不能等刷新");
+assert(frontSrc.includes("RECORD_MAX"), "要限制条数，不然浏览器存储会撑爆");
+
+const saveRecordBody = frontSrc.slice(frontSrc.indexOf("function saveRecord("), frontSrc.indexOf("function downloadRecord("));
+assert(saveRecordBody.length > 0, "要有保存记录的入口");
+assert(!saveRecordBody.includes("fetch("), "保存记录不能往服务器发任何东西——不同来人之间不能互相看到");
+assert(!saveRecordBody.includes("XMLHttpRequest"), "保存记录不能走任何上传通道");
+
+assert(
+  !/records/i.test(serverSrc),
+  "服务端不该出现任何记录/归档接口，正文一律不落盘"
+);
+
+
+
 /* ---------------- 网页内预览 + 选中一段就问 ---------------- */
 
 const cssVersion = htmlSrc.match(/value-agent-websdk\.css\?v=(\d+)/);
 assert(cssVersion, "index.html 里找不到样式版本号");
 if (cssVersion) {
-  assert(Number(cssVersion[1]) >= 16, `样式改了必须升版本号，当前 v=${cssVersion[1]}`);
+  assert(Number(cssVersion[1]) >= 17, `样式改了必须升版本号，当前 v=${cssVersion[1]}`);
 }
 
 assert(htmlSrc.includes('id="market-agent-preview"'), "要有报告预览容器");

@@ -38,6 +38,141 @@
 
   const get = id => document.getElementById(id);
 
+  // 最近转换记录：只存在访客自己的浏览器里，24 小时后自动清理。
+  // 服务器不存正文——同一个官网上不同来人互不相见，客户底稿也不会长期留痕。
+  const RECORDS_KEY = 'mgc-market-report-records-v1';
+  const RECORD_TTL_MS = 24 * 60 * 60 * 1000;
+  const RECORD_MAX = 5;
+  const RECORD_MAX_CHARS = 200000;
+
+  function readRecords() {
+    try {
+      const raw = localStorage.getItem(RECORDS_KEY);
+      if (!raw) return [];
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list)) return [];
+      const now = Date.now();
+      return list.filter(item => item && item.ts && now - item.ts < RECORD_TTL_MS);
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function writeRecords(list) {
+    try {
+      localStorage.setItem(RECORDS_KEY, JSON.stringify(list.slice(0, RECORD_MAX)));
+    } catch (error) {
+      // 浏览器禁用存储、或配额满：静默降级，绝不影响出报告
+    }
+  }
+
+  function purgeRecords() {
+    const fresh = readRecords();
+    writeRecords(fresh);
+    return fresh;
+  }
+
+  function agoText(ts) {
+    const minutes = Math.max(0, Math.round((Date.now() - ts) / 60000));
+    if (minutes < 1) return '刚刚';
+    if (minutes < 60) return `${minutes} 分钟前`;
+    return `${Math.round(minutes / 60)} 小时前`;
+  }
+
+  function saveRecord(mode, markdown) {
+    const text = String(markdown || '').trim();
+    if (!text) return;
+    const company = (get('market-agent-company')?.value || '').trim() || '未命名公司';
+    const api = typeof window.MGCReportPreview === 'object' && window.MGCReportPreview ? window.MGCReportPreview : null;
+    const record = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      ts: Date.now(),
+      company: company.slice(0, 40),
+      label: mode?.label || '报告',
+      version: mode?.version || 'full',
+      chars: api ? api.countChars(text) : text.length,
+      markdown: text.length > RECORD_MAX_CHARS ? text.slice(0, RECORD_MAX_CHARS) : text
+    };
+    writeRecords([record, ...readRecords()].slice(0, RECORD_MAX));
+    renderRecords();
+  }
+
+  function downloadRecord(record) {
+    const stamp = new Date(record.ts).toISOString().slice(0, 10);
+    const name = `梦工场-${record.company}-${stamp}.md`.replace(/[\\/:*?"<>|]/g, '_');
+    const blob = new Blob([record.markdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  function toggleRecordPreview(row, record) {
+    const existing = row.querySelector('.market-hub-record-preview');
+    if (existing) {
+      existing.remove();
+      return;
+    }
+    const panel = document.createElement('div');
+    panel.className = 'market-hub-record-preview';
+    const api = typeof window.MGCReportPreview === 'object' && window.MGCReportPreview ? window.MGCReportPreview : null;
+    if (api) panel.innerHTML = api.toHTML(record.markdown);
+    else panel.textContent = record.markdown;
+    row.append(panel);
+  }
+
+  function renderRecords() {
+    const box = get('market-agent-records');
+    const list = get('market-agent-records-list');
+    if (!box || !list) return;
+    const records = purgeRecords();
+    list.textContent = '';
+    box.hidden = records.length === 0;
+    if (!records.length) return;
+    for (const record of records) {
+      const row = document.createElement('div');
+      row.className = 'market-hub-record';
+
+      const info = document.createElement('div');
+      info.className = 'market-hub-record-info';
+      const name = document.createElement('strong');
+      name.textContent = record.company;
+      const meta = document.createElement('span');
+      meta.textContent = `${record.label} · ${record.chars.toLocaleString('zh-CN')} 字 · ${agoText(record.ts)}`;
+      info.append(name, meta);
+
+      const actions = document.createElement('div');
+      actions.className = 'market-hub-record-actions';
+
+      const view = document.createElement('button');
+      view.type = 'button';
+      view.textContent = '预览';
+      view.addEventListener('click', () => toggleRecordPreview(row, record));
+
+      const save = document.createElement('button');
+      save.type = 'button';
+      save.textContent = '下载 .md';
+      save.addEventListener('click', () => downloadRecord(record));
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'is-danger';
+      remove.textContent = '删除';
+      remove.addEventListener('click', () => {
+        writeRecords(readRecords().filter(item => item.id !== record.id));
+        renderRecords();
+      });
+
+      actions.append(view, save, remove);
+      row.append(info, actions);
+      list.append(row);
+    }
+  }
+
   // 两种报告润览的初始研究指令（进入会话后自动发送）
   const REPORT_PRESETS = Object.freeze({
     listed: {
@@ -190,6 +325,7 @@
     });
     const versionStep = get('market-agent-version-step');
     if (versionStep) versionStep.hidden = true;
+    renderRecords();
     if (options.scroll !== false && hub) hub.scrollIntoView({ behavior: 'auto', block: 'start' });
   }
 
@@ -1358,6 +1494,8 @@
       // 正文已经在会话里了，把追问入口和预览放出来——看不懂时能选中一段直接问
       showFollowUps(true);
       renderPreview();
+      // 只写进这台电脑的浏览器，24 小时后自动清（服务器不存正文）
+      saveRecord(mode, reportFullText());
       setGenerateFeedback(format === 'pdf'
         ? '报告正文已生成，打印面板已打开；选择「另存为 PDF」即可保存。'
         : `报告正文已生成，.${format} 文件已开始下载。`);
@@ -1653,6 +1791,13 @@
     get('market-agent-diagnostic-copy')?.addEventListener('click', copyTrace);
     get('market-agent-diagnostic-download')?.addEventListener('click', downloadDiagnostics);
     window.addEventListener('pagehide', () => { void endSession(true); });
+    // 进来先按 24 小时口径清一遍；页面开着不动时每 10 分钟也清一次
+    renderRecords();
+    window.setInterval(() => {
+      const before = readRecords().length;
+      const after = purgeRecords().length;
+      if (after !== before) renderRecords();
+    }, 10 * 60 * 1000);
     if (window.location.hash === '#market-agent') {
       window.requestAnimationFrame(() => marketOpenAgent({ replaceHistory: true, scroll: false }));
     }
