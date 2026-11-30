@@ -283,24 +283,51 @@
 .market-hub-desc { margin: 0 0 26px; color: #5c7185; font-size: .8rem; line-height: 1.8; }
 .market-hub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
 .market-hub-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 24px 22px 20px;
+  padding: 26px 24px 22px 28px;
   text-align: left;
-  border: 1px solid #dde6ee;
+  border: 1px solid #c9d7e3;
   border-radius: 14px;
-  background: #fff;
+  background: #f7f9fb;
+  box-shadow: 0 2px 6px rgba(10, 41, 70, .05);
   cursor: pointer;
-  transition: border-color .2s ease, transform .2s ease, box-shadow .2s ease;
+  transition: border-color .2s ease, transform .2s ease, box-shadow .2s ease, background .2s ease;
 }
-.market-hub-card:hover { border-color: #c9a44b; transform: translateY(-3px); box-shadow: 0 14px 28px rgba(10, 41, 70, .1); }
-.market-hub-card strong { color: #0a2946; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 1.08rem; }
-.market-hub-card-desc { color: #5c7185; font-size: .78rem; line-height: 1.75; }
-.market-hub-card-go { margin-top: auto; padding-top: 8px; color: #b08d2f; font-size: .76rem; font-weight: 700; }
-.market-hub-card.is-coming { background: #fafbfc; border-color: #e9eff5; }
+.market-hub-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 18px;
+  bottom: 18px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: #c9a44b;
+  transition: top .2s ease, bottom .2s ease;
+}
+.market-hub-card:hover { border-color: #b08d2f; background: #fff; transform: translateY(-3px); box-shadow: 0 16px 30px rgba(10, 41, 70, .13); }
+.market-hub-card:hover::before { top: 8px; bottom: 8px; }
+.market-hub-card strong { color: #0a2946; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 1.14rem; }
+.market-hub-card-desc { color: #55697c; font-size: .79rem; line-height: 1.75; }
+.market-hub-card-go {
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: #b08d2f;
+  color: #fff;
+  font-size: .76rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  transition: background .18s ease;
+}
+.market-hub-card:hover .market-hub-card-go { background: #99751f; }
+.market-hub-card.is-coming { background: #f4f7f9; border-color: #dde5ec; box-shadow: none; }
+.market-hub-card.is-coming::before { background: #cfdae4; }
 .market-hub-card.is-coming strong { color: #3f5568; }
-.market-hub-card.is-coming .market-hub-card-go { color: #9aa9b6; font-weight: 400; }
+.market-hub-card.is-coming .market-hub-card-go { padding: 8px 0; background: transparent; color: #93a3b1; font-weight: 400; }
 .market-coming {
   max-width: 980px;
   margin: 0 auto 20px;
