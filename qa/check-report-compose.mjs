@@ -280,7 +280,8 @@ assert(
 );
 const followupButtons = (htmlSrc.match(/data-market-followup="[^"]+"/g) || []).length;
 assert(followupButtons >= 3, `至少要给 3 个预设问题，当前 ${followupButtons} 个`);
-assert(htmlSrc.includes("不会改动已生成的报告正文"), "要明确告诉用户：追问不会改动报告");
+assert(htmlSrc.includes("追问只做解释"), "要明确告诉用户：追问不改报告");
+assert(htmlSrc.includes("重新点上方格式按钮生成"), "要告诉用户改内容走哪条路，别让他以为说了就会改");
 
 assert(frontSrc.includes("function askFollowUp("), "要有追问的统一入口");
 assert(
