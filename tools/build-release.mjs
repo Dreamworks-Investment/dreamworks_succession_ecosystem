@@ -27,6 +27,7 @@ const EXCLUDED_DIRS = new Set([
   "node_modules",
   "dist",
   "qa", // 本地自检脚本与截图，线上运行不需要
+  "data", // 运行期产物：用量台账 + 客户报告归档，绝不能打进发布包
   "__MACOSX"
 ]);
 

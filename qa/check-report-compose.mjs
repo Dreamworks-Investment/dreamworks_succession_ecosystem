@@ -348,10 +348,18 @@ assert(saveRecordBody.length > 0, "要有保存记录的入口");
 assert(!saveRecordBody.includes("fetch("), "保存记录不能往服务器发任何东西——不同来人之间不能互相看到");
 assert(!saveRecordBody.includes("XMLHttpRequest"), "保存记录不能走任何上传通道");
 
-assert(
-  !/records/i.test(serverSrc),
-  "服务端不该出现任何记录/归档接口，正文一律不落盘"
-);
+// 访客侧（市场专员页面）仍然不能有记录接口，最近转换记录只写本机浏览器。
+assert(!/\/api\/market-agent\/[^"'`]*records/i.test(serverSrc), "访客侧不得出现记录接口");
+assert(!/\/api\/market-agent\/[^"'`]*archive/i.test(serverSrc), "访客侧不得出现归档接口");
+
+// 但管理者必须能看到转换记录（2026-12 追加要求）：走独立口令的 /api/market-admin，
+// 与市场专员那把共享账号完全隔离，否则等于把甲客户的报告给乙客户看。
+assert(serverSrc.includes("reportAdminApi(req, res, pathname)"), "管理侧记录接口必须挂进请求链");
+assert(serverSrc.includes('import { createReportAdminApi } from "./report-admin.js"'), "管理接口必须来自 report-admin.js");
+assert(serverSrc.includes('pathname === "/admin/report-records"'), "管理者要有一个能直接打开的记录页");
+const adminSrc = readFileSync(path.join(ROOT, "report-admin.js"), "utf8");
+assert(adminSrc.includes("MARKET_ADMIN_PASSWORD"), "管理口令必须独立配置，不能复用市场专员密码");
+assert(!adminSrc.includes("MARKET_AGENT_PASSWORD"), "管理口令不得回退到访客那把密码");
 
 
 

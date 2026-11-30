@@ -61,6 +61,11 @@ export function resolveReportMode(context) {
   return brief ? "D" : "C";
 }
 
+/** 把模式代码翻成中文标题。服务端归档、页面提示都用它，别再各写一份。 */
+export function reportModeTitle(mode) {
+  return MODE_TITLES[String(mode || "").trim().toUpperCase()] || "";
+}
+
 /**
  * 拼出本次要注入的规则全文。没有模式时返回空串，调用方直接跳过注入。
  * @returns {{ mode: string, title: string, text: string, bytes: number }}

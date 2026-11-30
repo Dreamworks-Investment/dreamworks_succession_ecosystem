@@ -1,0 +1,181 @@
+/**
+ * 管理者侧的转换记录接口（只读）。
+ *
+ * 为什么单独一把密码：市场专员是一个共享账号（大家都在用同一个入口），
+ * 如果把记录挂在那把账号下面，等于把甲客户的底稿报告给乙客户看。
+ * 所以这里强制走 MARKET_ADMIN_PASSWORD，与访客侧完全隔离。
+ *
+ * 只读：没有删除、没有修改、没有导出全量。
+ * 未配置密码时一律 503，绝不"没配就放开"。
+ */
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+
+const COOKIE_NAME = "dw_admin";
+const DEFAULT_TTL_SECONDS = 8 * 60 * 60;
+const MIN_PASSWORD_LENGTH = 8;
+
+function clean(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function digest(value) {
+  return createHash("sha256").update(String(value), "utf8").digest();
+}
+
+/** 定长摘要后再比，长度不同也不会抛。 */
+function safeEqual(left, right) {
+  return timingSafeEqual(digest(left), digest(right));
+}
+
+function parseCookies(header = "") {
+  return String(header).split(";").reduce((cookies, entry) => {
+    const separator = entry.indexOf("=");
+    if (separator < 1) return cookies;
+    const key = entry.slice(0, separator).trim();
+    const value = entry.slice(separator + 1).trim();
+    try {
+      cookies[key] = decodeURIComponent(value);
+    } catch {
+      cookies[key] = value;
+    }
+    return cookies;
+  }, {});
+}
+
+function isSecureRequest(req) {
+  if (req.socket?.encrypted) return true;
+  return String(req.headers?.["x-forwarded-proto"] || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase() === "https";
+}
+
+export function createReportAdminApi({
+  archive,
+  sendJson,
+  readJsonBody,
+  assertWithinRateLimit,
+  isSameOrigin,
+  env = process.env
+}) {
+  const password = String(env.MARKET_ADMIN_PASSWORD || "");
+  const configured = password.length >= MIN_PASSWORD_LENGTH;
+  // 签名密钥直接从口令推出来：不需要再多配一个变量，改口令即让旧 cookie 全部失效。
+  const key = createHash("sha256").update(`mgc-report-admin:v1:${password}`).digest();
+  const ttlSeconds = DEFAULT_TTL_SECONDS;
+
+  function sign(exp) {
+    return createHmac("sha256", key).update(String(exp)).digest("base64url");
+  }
+
+  function issueCookie(req) {
+    const exp = Date.now() + ttlSeconds * 1000;
+    const attributes = [
+      `${COOKIE_NAME}=${exp}.${sign(exp)}`,
+      "Path=/",
+      "HttpOnly",
+      "SameSite=Strict",
+      `Max-Age=${ttlSeconds}`
+    ];
+    if (isSecureRequest(req)) attributes.push("Secure");
+    return attributes.join("; ");
+  }
+
+  function authenticated(req) {
+    if (!configured) return false;
+    const raw = parseCookies(req.headers?.cookie)[COOKIE_NAME] || "";
+    const separator = raw.indexOf(".");
+    if (separator < 1) return false;
+    const exp = Number(raw.slice(0, separator));
+    const signature = raw.slice(separator + 1);
+    if (!Number.isFinite(exp) || exp <= Date.now() || !signature) return false;
+    return safeEqual(sign(exp), signature);
+  }
+
+  function guard(req, res) {
+    if (!configured) {
+      sendJson(res, 503, {
+        ok: false,
+        error: { code: "ADMIN_NOT_CONFIGURED", message: "尚未配置管理口令（MARKET_ADMIN_PASSWORD），转换记录暂不可查看。" }
+      });
+      return false;
+    }
+    if (!authenticated(req)) {
+      sendJson(res, 401, { ok: false, error: { code: "ADMIN_AUTH_REQUIRED", message: "请先输入管理口令。" } });
+      return false;
+    }
+    return true;
+  }
+
+  return async function handleReportAdminApi(req, res, pathname) {
+    if (!pathname.startsWith("/api/market-admin")) return false;
+    if (!isSameOrigin(req)) {
+      sendJson(res, 403, { ok: false, error: { code: "ORIGIN_REJECTED", message: "仅允许从本站查看转换记录。" } });
+      return true;
+    }
+
+    if (pathname === "/api/market-admin/status" && req.method === "GET") {
+      sendJson(res, 200, { ok: true, configured, authenticated: authenticated(req) });
+      return true;
+    }
+
+    if (pathname === "/api/market-admin/login" && req.method === "POST") {
+      try {
+        assertWithinRateLimit(req, "market-admin:login", 10, 15 * 60 * 1000);
+        const body = await readJsonBody(req);
+        if (!configured) {
+          sendJson(res, 503, {
+            ok: false,
+            error: { code: "ADMIN_NOT_CONFIGURED", message: "尚未配置管理口令（MARKET_ADMIN_PASSWORD），转换记录暂不可查看。" }
+          });
+          return true;
+        }
+        if (!safeEqual(String(body.password || ""), password)) {
+          sendJson(res, 401, { ok: false, error: { code: "INVALID_CREDENTIALS", message: "管理口令不正确。" } });
+          return true;
+        }
+        res.setHeader("Set-Cookie", issueCookie(req));
+        sendJson(res, 200, { ok: true, configured: true, authenticated: true });
+        return true;
+      } catch (error) {
+        const statusCode = Number(error?.statusCode) || 500;
+        sendJson(res, statusCode, {
+          ok: false,
+          error: {
+            code: error?.code || "INTERNAL_ERROR",
+            message: error?.message || "验证服务暂时不可用，请稍后重试。"
+          }
+        });
+        return true;
+      }
+    }
+
+    if (pathname === "/api/market-admin/logout" && req.method === "POST") {
+      res.setHeader("Set-Cookie", `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
+
+    if (pathname === "/api/market-admin/records" && req.method === "GET") {
+      if (!guard(req, res)) return true;
+      const records = await archive.list();
+      sendJson(res, 200, { ok: true, records, retentionHours: Math.round(archive.maxAgeMs / 3600000) });
+      return true;
+    }
+
+    const recordMatch = pathname.match(/^\/api\/market-admin\/records\/([a-z0-9-]{1,32})$/i);
+    if (recordMatch && req.method === "GET") {
+      if (!guard(req, res)) return true;
+      const record = await archive.read(recordMatch[1]);
+      if (!record) {
+        sendJson(res, 404, { ok: false, error: { code: "RECORD_NOT_FOUND", message: "这条记录已过期或不存在。" } });
+        return true;
+      }
+      sendJson(res, 200, { ok: true, record });
+      return true;
+    }
+
+    sendJson(res, 404, { ok: false, error: { code: "API_NOT_FOUND", message: "接口不存在。" } });
+    return true;
+  };
+}

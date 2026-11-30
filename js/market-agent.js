@@ -1088,6 +1088,12 @@
     try {
       const payload = { prompt };
       if (Array.isArray(options.images) && options.images.length) payload.images = options.images;
+      // 告诉服务端"这一轮是在出报告"，它才会把这轮正文记进管理者的转换记录。
+      // 追问不带这个标记——否则问十句就变成十条记录。
+      if (options.asReport) {
+        payload.asReport = true;
+        if (options.reportMode) payload.reportMode = options.reportMode;
+      }
       const response = await fetch(`${API}/session/${encodeURIComponent(state.sessionId)}/prompt`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
@@ -1481,6 +1487,7 @@
         ok = await streamPrompt(prompt, `请按${mode.label}生成报告（.${format}）。`, {
           progress: true,
           asReport: true,
+          reportMode: mode.code,
           progressLabel: `正在按${mode.label}改写正文…`,
           streamingLabel: '正在输出正文…',
           progressHint: '简版一次性生成，通常 1–2 分钟，请不要关闭页面。'

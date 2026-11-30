@@ -1,4 +1,5 @@
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { createReadStream, statSync, existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -8,6 +9,9 @@ import { createStrategyAuthService } from "./strategy-auth.js";
 import { createOfficeTourAuthService } from "./office-tour-auth.js";
 import { createMarketFileChannel } from "./market-file-channel.js";
 import { createReportApi } from "./report-api.js";
+import { createReportArchive } from "./report-archive.js";
+import { createReportAdminApi } from "./report-admin.js";
+import { reportModeTitle } from "./report-spec.js";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 
@@ -45,6 +49,8 @@ const MAX_JSON_BODY_BYTES = 220 * 1024;
 // 追问可以带截图（base64 内联），普通接口仍按 220KB 收紧，只有 prompt 放宽。
 const MAX_PROMPT_BODY_BYTES = 5 * 1024 * 1024;
 const REQUEST_BUCKETS = new Map();
+// 归档清理定时器只挂一次：测试里会反复建服务实例，别每次都留一个 timer。
+let archivePurgeTimer = null;
 const DEFAULT_DIAGNOSTICS = createDiagnosticStore();
 const PROTECTED_PATH_SCOPES = [
   { prefix: "/assets/strategy/", scope: "cases" },
@@ -375,7 +381,39 @@ function publicError(error, trace) {
   };
 }
 
-export async function handleWealthAgentApi(req, res, pathname, agentService, diagnostics = DEFAULT_DIAGNOSTICS, pathPrefix = "/api/wealth-agent", fileChannel = null) {
+/**
+ * 归档一份转换记录。管理者要能翻看"谁在什么时候转了什么"，但访客侧不暴露。
+ * 失败绝不影响正在返回的报告——出了问题最多是管理员少看到一条。
+ */
+async function archiveReport(archive, fileChannel, req, payload) {
+  if (!archive || !payload || !String(payload.markdown || "").trim()) return;
+  try {
+    let company = "";
+    try {
+      const manifest = await fileChannel?.readManifest?.(payload.sessionId);
+      const report = (manifest?.files || []).find(file => file.kind === "report");
+      company = report ? String(report.name || "").replace(/\.[^.\\/]+$/, "") : "";
+    } catch {
+      company = "";
+    }
+    await archive.record({
+      markdown: payload.markdown,
+      mode: payload.mode,
+      modeLabel: reportModeTitle(payload.mode),
+      company,
+      chars: payload.chars,
+      tables: payload.tables,
+      durationMs: payload.durationMs,
+      // 只留指纹，不留原始 IP：够分清"是不是同一个人"，又落不下个人信息
+      visitor: createHash("sha256").update(clientAddress(req)).digest("hex").slice(0, 8),
+      traceId: payload.traceId
+    });
+  } catch (error) {
+    console.warn("[archive] 记录失败：", error && error.message ? error.message : error);
+  }
+}
+
+export async function handleWealthAgentApi(req, res, pathname, agentService, diagnostics = DEFAULT_DIAGNOSTICS, pathPrefix = "/api/wealth-agent", fileChannel = null, archive = null) {
   if (!pathname.startsWith(pathPrefix)) return false;
   if (!isSameOrigin(req)) {
     sendJson(res, 403, { ok: false, error: { code: "ORIGIN_REJECTED", message: "仅允许从本站发起专家诊断。" } });
@@ -487,10 +525,28 @@ export async function handleWealthAgentApi(req, res, pathname, agentService, dia
       });
       const heartbeat = setInterval(() => emit({ type: "heartbeat" }), 15_000);
       heartbeat.unref?.();
+      // 只有"生成报告"那一轮才归档。追问只是解释，访客翻来问十句不能变成十条转换记录；
+      // 更关键的是——归档在服务端按"实际吐出的正文"记事，访客改不了、伪造不了。
+      const archiveable = body.asReport === true;
+      const startedAt = Date.now();
+      let captured = "";
+      const forward = event => {
+        if (archiveable && event && event.type === "text" && typeof event.text === "string") captured += event.text;
+        emit(event);
+      };
       try {
-        const result = await agentService.prompt(promptMatch[1], body.prompt, emit, trace, {
+        const result = await agentService.prompt(promptMatch[1], body.prompt, forward, trace, {
           images: body.images
         });
+        if (archiveable) {
+          await archiveReport(archive, fileChannel, req, {
+            markdown: captured,
+            mode: body.reportMode,
+            sessionId: promptMatch[1],
+            durationMs: Date.now() - startedAt,
+            traceId: trace.traceId
+          });
+        }
         const diagnostic = trace.finish("success", { stopReason: result.stopReason || "end_turn" });
         emit({ type: "done", stopReason: result.stopReason || "end_turn", traceId: trace.traceId, diagnostic });
       } catch (error) {
@@ -530,8 +586,19 @@ export async function handleWealthAgentApi(req, res, pathname, agentService, dia
       // 分章要跑好几分钟，心跳间隔压到 10 秒，免得中间代理判定空闲断流。
       const heartbeat = setInterval(() => emit({ type: "heartbeat" }), 10_000);
       heartbeat.unref?.();
+      const startedAt = Date.now();
       try {
         const result = await agentService.composeSession(composeMatch[1], body, emit, trace);
+        // 分章完成后服务端手上就有合并好的正文，直接归档——这里最不该出错，也不用访客配合
+        await archiveReport(archive, fileChannel, req, {
+          markdown: result.markdown,
+          mode: result.mode,
+          chars: result.inspection?.stats?.chars,
+          tables: result.inspection?.stats?.tables,
+          sessionId: composeMatch[1],
+          durationMs: Date.now() - startedAt,
+          traceId: trace.traceId
+        });
         const diagnostic = trace.finish("success", { chapters: result.chapters?.length || 0 });
         emit({
           type: "report",
@@ -741,6 +808,24 @@ export function createDreamworksServer(options = {}) {
       if (count > 0) console.log(`[market] 启动清理：删除 ${count} 个过期会话目录（含上传底稿）`);
     })
     .catch(error => console.warn("[market] 启动清理失败：", error && error.message ? error.message : error));
+  // 转换记录归档：管理者要能翻看"谁在什么时候转了什么"，访客侧完全不暴露。
+  // 目录放在 data/ 下（已 gitignore），正文 24 小时后由定时器清掉。
+  const reportArchive = options.reportArchive || createReportArchive({
+    root: join(ROOT, "data", "report-archive")
+  });
+  if (typeof reportArchive.startAutoPurge === "function" && !archivePurgeTimer) {
+    archivePurgeTimer = reportArchive.startAutoPurge();
+  }
+  // 启动先清一遍：进程停了几天，过期正文不该继续躺在磁盘上
+  void Promise.resolve(reportArchive.purge?.())
+    .catch(error => console.warn("[archive] 启动清理失败：", error && error.message ? error.message : error));
+  const reportAdminApi = options.reportAdminApi || createReportAdminApi({
+    archive: reportArchive,
+    sendJson,
+    readJsonBody,
+    assertWithinRateLimit,
+    isSameOrigin
+  });
   const reportApi = options.reportApi || createReportApi({
     fileChannel: marketFileChannel,
     sendJson,
@@ -762,7 +847,8 @@ export function createDreamworksServer(options = {}) {
     }
     if (await reportApi(req, res, pathname)) return;
     if (await handleWealthAgentApi(req, res, pathname, agentService, diagnostics)) return;
-    if (await handleWealthAgentApi(req, res, pathname, marketAgentService, diagnostics, "/api/market-agent", marketFileChannel)) return;
+    if (await handleWealthAgentApi(req, res, pathname, marketAgentService, diagnostics, "/api/market-agent", marketFileChannel, reportArchive)) return;
+    if (await reportAdminApi(req, res, pathname)) return;
     if (await handleStrategyAuthApi(req, res, pathname, strategyAuthService)) return;
     if (await handleOfficeTourAuthApi(req, res, pathname, officeTourAuthService)) return;
 
@@ -791,6 +877,19 @@ export function createDreamworksServer(options = {}) {
         sendPlain(req, res, 404, "Not Found", officeTourSecurityHeaders(true));
       }
       return;
+    }
+
+    // 管理者的转换记录页：页面本身不含任何数据（数据全靠上面那个要口令的接口），
+    // 所以页面可以公开取，记录不会因为知道地址就泄露。
+    if (pathname === "/admin/report-records" || pathname === "/admin/report-records/") {
+      const adminPage = safePath("/admin/report-records.html");
+      if (adminPage && existsSync(adminPage)) {
+        if (sendFile(req, res, adminPage, {
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer"
+        })) return;
+      }
     }
 
     let filePath = safePath(pathname);

@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>转换记录 · 管理</title>
+  <style>
+    :root{color-scheme:light;--ink:#102c24;--gold:#b18a45;--paper:#f5f1e8;--line:#d9d2c2;--muted:#6d7b74}
+    *{box-sizing:border-box}
+    /* .gate 用 display:grid，会盖掉浏览器默认的 [hidden]，必须显式压住 */
+    [hidden]{display:none !important}
+    body{margin:0;min-height:100vh;padding:clamp(18px,4vw,44px);background:linear-gradient(160deg,#0b2620,#12362c 60%,#0a1f1b);font-family:Inter,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink)}
+    header{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;justify-content:space-between;max-width:1120px;margin:0 auto 20px;color:#f0ead9}
+    .eyebrow{margin:0;color:#d8bd82;font-size:11px;letter-spacing:.22em;font-weight:700}
+    h1{margin:4px 0 0;font-family:Georgia,"Songti SC",serif;font-weight:500;font-size:clamp(22px,4vw,30px)}
+    .toolbar{display:flex;gap:8px;flex-wrap:wrap}
+    button{border:0;border-radius:8px;padding:10px 16px;font:600 13px inherit;cursor:pointer;background:var(--gold);color:#102c24}
+    button.ghost{background:transparent;color:#e8dfc8;border:1px solid #5c6f66}
+    button:disabled{opacity:.5;cursor:not-allowed}
+    main{max-width:1120px;margin:0 auto;background:var(--paper);border:1px solid #cfb77e;border-radius:16px;padding:clamp(18px,4vw,32px);box-shadow:0 24px 70px #0006}
+    .hint{margin:0 0 18px;color:var(--muted);font-size:13px;line-height:1.7}
+    .gate{max-width:420px;margin:6vh auto;display:grid;gap:12px}
+    .gate h2{margin:0;font-family:Georgia,"Songti SC",serif;font-weight:500;font-size:22px}
+    label{font-size:13px;font-weight:700}
+    input{width:100%;border:1px solid #c8cec8;border-radius:8px;background:#fff;padding:13px 14px;font:inherit;color:var(--ink)}
+    input:focus{outline:2px solid #c29a4b;outline-offset:2px}
+    .message{min-height:20px;margin:0;color:#9c3c34;font-size:12px}
+    table{width:100%;border-collapse:collapse;font-size:13px}
+    th,td{text-align:left;padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+    th{font-size:11px;letter-spacing:.14em;color:#8a7a52;text-transform:uppercase;white-space:nowrap}
+    tbody tr{cursor:pointer}
+    tbody tr:hover{background:#efe8d8}
+    tbody tr.is-active{background:#e8ddc4}
+    td.num{white-space:nowrap;font-variant-numeric:tabular-nums}
+    .empty{padding:28px 10px;color:var(--muted);font-size:13px}
+    #detail{margin-top:22px;border-top:1px solid var(--line);padding-top:18px}
+    #detail[hidden]{display:none}
+    #detail .meta{margin:0 0 14px;color:var(--muted);font-size:12px;display:flex;gap:14px;flex-wrap:wrap}
+    #detail-body{font-size:14px;line-height:1.85}
+    #detail-body h1,#detail-body h2,#detail-body h3,#detail-body h4{font-family:Georgia,"Songti SC",serif;font-weight:500;line-height:1.35;margin:22px 0 10px}
+    #detail-body h1{font-size:22px}#detail-body h2{font-size:19px}#detail-body h3{font-size:16px}#detail-body h4{font-size:14px}
+    #detail-body p{margin:0 0 12px}
+    #detail-body table{margin:14px 0;font-size:12px}
+    #detail-body th,#detail-body td{border:1px solid var(--line);padding:7px 9px}
+    #detail-body code{background:#eae2d0;border-radius:4px;padding:1px 5px;font-size:12px}
+    #detail-body pre{background:#1a2a24;color:#ece6d6;border-radius:10px;padding:14px;overflow:auto;font-size:12px}
+    #detail-body hr{border:0;border-top:1px solid var(--line);margin:20px 0}
+    .foot{margin:18px 0 0;color:var(--muted);font-size:11px}
+    a{color:#5c6f66}
+    .foot a{color:#cbb684;text-underline-offset:3px}
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <p class="eyebrow">DREAMWORKS · MARKET DESK</p>
+      <h1>转换记录</h1>
+    </div>
+    <div class="toolbar" id="toolbar" hidden>
+      <button type="button" class="ghost" id="refresh">刷新</button>
+      <button type="button" class="ghost" id="logout">退出</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="gate" id="gate" hidden>
+      <h2>请输入管理口令</h2>
+      <p class="hint">这里能看到客户底稿转出来的报告正文，只给管理者用。口令与市场专员登录密码分开。</p>
+      <form id="login" novalidate>
+        <label for="password">管理口令</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <p class="message" id="login-message" role="alert" aria-live="polite"></p>
+        <button type="submit">进入</button>
+      </form>
+    </section>
+
+    <section id="records" hidden>
+      <p class="hint" id="records-hint">最近 24 小时的转换记录。过期正文和索引会自动清掉，不留档。</p>
+      <table>
+        <thead>
+          <tr>
+            <th>时间</th><th>客户底稿</th><th>模式</th><th>字数</th><th>表格</th><th>耗时</th>
+          </tr>
+        </thead>
+        <tbody id="records-body"></tbody>
+      </table>
+      <p class="empty" id="records-empty" hidden>这 24 小时还没有人转过报告。</p>
+      <div id="detail" hidden>
+        <p class="meta" id="detail-meta"></p>
+        <div id="detail-body"></div>
+      </div>
+    </section>
+  </main>
+
+  <p class="foot" style="max-width:1120px;margin:16px auto 0;color:#b9c6bf;font-size:11px">
+    <a href="/">← 返回梦工场</a>
+  </p>
+
+  <script src="/js/report-preview.js?v=1"></script>
+  <script>
+    (function () {
+      'use strict';
+      var API = '/api/market-admin';
+      var gate = document.getElementById('gate');
+      var recordsView = document.getElementById('records');
+      var toolbar = document.getElementById('toolbar');
+      var form = document.getElementById('login');
+      var passwordInput = document.getElementById('password');
+      var loginMessage = document.getElementById('login-message');
+      var tbody = document.getElementById('records-body');
+      var empty = document.getElementById('records-empty');
+      var hint = document.getElementById('records-hint');
+      var detail = document.getElementById('detail');
+      var detailMeta = document.getElementById('detail-meta');
+      var detailBody = document.getElementById('detail-body');
+      var rows = [];
+      var activeId = '';
+
+      function ago(ts) {
+        var diff = Math.max(0, Date.now() - Number(ts || 0));
+        var minutes = Math.floor(diff / 60000);
+        if (minutes < 1) return '刚刚';
+        if (minutes < 60) return minutes + ' 分钟前';
+        return Math.floor(minutes / 60) + ' 小时前';
+      }
+
+      function clock(ts) {
+        var date = new Date(Number(ts || 0));
+        if (isNaN(date.getTime())) return '';
+        var pad = function (value) { return String(value).padStart(2, '0'); };
+        return (date.getMonth() + 1) + '/' + date.getDate() + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+      }
+
+      function duration(ms) {
+        var seconds = Math.round(Number(ms || 0) / 1000);
+        if (!seconds) return '—';
+        if (seconds < 60) return seconds + ' 秒';
+        return Math.floor(seconds / 60) + ' 分 ' + (seconds % 60) + ' 秒';
+      }
+
+      function esc(value) {
+        return String(value == null ? '' : value)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      }
+
+      function showGate(message) {
+        gate.hidden = false;
+        recordsView.hidden = true;
+        toolbar.hidden = true;
+        detail.hidden = true;
+        if (message) loginMessage.textContent = message;
+      }
+
+      function showRecords() {
+        gate.hidden = true;
+        recordsView.hidden = false;
+        toolbar.hidden = false;
+      }
+
+      function render(list) {
+        rows = list || [];
+        tbody.innerHTML = '';
+        empty.hidden = rows.length > 0;
+        rows.forEach(function (row) {
+          var tr = document.createElement('tr');
+          tr.dataset.id = row.id;
+          if (row.id === activeId) tr.classList.add('is-active');
+          [
+            clock(row.ts),
+            row.company || '未命名底稿',
+            row.modeLabel || row.mode || '—',
+            Number(row.chars || 0).toLocaleString('zh-CN'),
+            row.tables ? row.tables + ' 张' : '—',
+            duration(row.durationMs)
+          ].forEach(function (value, index) {
+            var td = document.createElement('td');
+            td.textContent = value;
+            if (index >= 3) td.className = 'num';
+            if (index === 0) td.title = row.company ? '记录号 ' + row.id : row.id;
+            tr.appendChild(td);
+          });
+          tr.title = ago(row.ts);
+          tbody.appendChild(tr);
+        });
+      }
+
+      function load(silent) {
+        return fetch(API + '/records', { headers: { Accept: 'application/json' } })
+          .then(function (response) {
+            if (response.status === 401) { showGate('登录已过期，请重新输入口令。'); return null; }
+            return response.json().then(function (body) {
+              if (!response.ok) throw new Error((body.error && body.error.message) || '读取失败。');
+              return body;
+            });
+          })
+          .then(function (body) {
+            if (!body) return;
+            showRecords();
+            if (body.retentionHours) {
+              hint.textContent = '最近 ' + body.retentionHours + ' 小时的转换记录。过期正文和索引会自动清掉，不留档。';
+            }
+            render(body.records);
+            if (!silent) loginMessage.textContent = '';
+          })
+          .catch(function (error) {
+            if (!silent) loginMessage.textContent = error.message || '读取失败，请重试。';
+          });
+      }
+
+      function openRecord(id) {
+        activeId = id;
+        Array.prototype.forEach.call(tbody.querySelectorAll('tr'), function (tr) {
+          tr.classList.toggle('is-active', tr.dataset.id === id);
+        });
+        detail.hidden = false;
+        detailBody.innerHTML = '<p class="empty">正在读取正文…</p>';
+        fetch(API + '/records/' + encodeURIComponent(id), { headers: { Accept: 'application/json' } })
+          .then(function (response) {
+            if (response.status === 401) { showGate('登录已过期，请重新输入口令。'); return null; }
+            return response.json().then(function (body) {
+              if (!response.ok) throw new Error((body.error && body.error.message) || '读取失败。');
+              return body.record;
+            });
+          })
+          .then(function (record) {
+            if (!record) return;
+            detailMeta.innerHTML = [
+              esc(clock(record.ts)) + '（' + esc(ago(record.ts)) + '）',
+              esc(record.company || '未命名底稿'),
+              esc(record.modeLabel || record.mode || ''),
+              '约 ' + Number(record.chars || 0).toLocaleString('zh-CN') + ' 字',
+              record.tables ? Number(record.tables) + ' 张表' : '',
+              '耗时 ' + esc(duration(record.durationMs))
+            ].filter(Boolean).join(' · ');
+            var preview = window.MGCReportPreview;
+            detailBody.innerHTML = preview && typeof preview.toHTML === 'function'
+              ? preview.toHTML(record.markdown || '')
+              : '<pre>' + esc(record.markdown || '') + '</pre>';
+          })
+          .catch(function (error) {
+            detailBody.innerHTML = '<p class="empty">' + esc(error.message || '读取失败，请重试。') + '</p>';
+          });
+      }
+
+      tbody.addEventListener('click', function (event) {
+        var tr = event.target.closest('tr');
+        if (!tr || !tr.dataset.id) return;
+        openRecord(tr.dataset.id);
+      });
+
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var button = form.querySelector('button');
+        button.disabled = true;
+        loginMessage.textContent = '正在验证…';
+        fetch(API + '/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: passwordInput.value })
+        })
+          .then(function (response) {
+            return response.json().then(function (body) {
+              if (!response.ok) throw new Error((body.error && body.error.message) || '口令不正确。');
+              return body;
+            });
+          })
+          .then(function () {
+            passwordInput.value = '';
+            loginMessage.textContent = '';
+            return load(false);
+          })
+          .catch(function (error) {
+            loginMessage.textContent = error.message || '验证失败，请重试。';
+          })
+          .then(function () { button.disabled = false; });
+      });
+
+      document.getElementById('refresh').addEventListener('click', function () { load(false); });
+      document.getElementById('logout').addEventListener('click', function () {
+        fetch(API + '/logout', { method: 'POST' })
+          .catch(function () {})
+          .then(function () { activeId = ''; detail.hidden = true; showGate('已退出。'); });
+      });
+
+      fetch(API + '/status', { headers: { Accept: 'application/json' } })
+        .then(function (response) { return response.json(); })
+        .then(function (body) {
+          if (!body.configured) {
+            showGate('还没配置管理口令（环境变量 MARKET_ADMIN_PASSWORD，至少 8 位），配置后刷新本页。');
+            form.querySelector('button').disabled = true;
+            passwordInput.disabled = true;
+            return;
+          }
+          if (body.authenticated) return load(false);
+          showGate('');
+        })
+        .catch(function () { showGate('验证服务暂时不可用，请稍后刷新。'); });
+    })();
+  </script>
+</body>
+</html>

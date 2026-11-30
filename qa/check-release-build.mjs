@@ -38,6 +38,8 @@ if (existsSync(buildPath)) {
   assert(source.includes("0o100755"), "run.sh 保留可执行位");
   assert(source.includes("0x0800"), "文件名写入 UTF-8 标志位（中文文件名不乱码）");
   assert(source.includes('name === "run.sh"'), "仅 run.sh 使用 0755");
+  // data/ 里是客户报告归档和用量台账：打进发布包等于把客户底稿发给每一个拿到安装包的人
+  assert(/EXCLUDED_DIRS[\s\S]{0,400}?"data"/.test(source), "排除清单必须包含 data/（客户报告归档不能进发布包）");
 }
 
 console.log("限流与网关");
