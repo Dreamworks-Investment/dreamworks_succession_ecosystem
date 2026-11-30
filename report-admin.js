@@ -59,10 +59,17 @@ export function createReportAdminApi({
   isSameOrigin,
   env = process.env
 }) {
-  const password = String(env.MARKET_ADMIN_PASSWORD || "");
-  const configured = password.length >= MIN_PASSWORD_LENGTH;
-  // 签名密钥直接从口令推出来：不需要再多配一个变量，改口令即让旧 cookie 全部失效。
-  const key = createHash("sha256").update(`mgc-report-admin:v1:${password}`).digest();
+  // 允许用 | 分隔多个口令（他前后给过两个值，都留着免得记混）；单个值时行为不变。
+  // 太短的口令直接忽略——宁可不认，也不能让"123"这种东西进来。
+  const passwords = String(env.MARKET_ADMIN_PASSWORD || "")
+    .split("|")
+    .map(value => value.trim())
+    .filter(value => value.length >= MIN_PASSWORD_LENGTH);
+  const configured = passwords.length > 0;
+  // 签名密钥从口令列表推出来：不需要再多配一个变量，改口令即让旧 cookie 全部失效。
+  const key = createHash("sha256")
+    .update(`mgc-report-admin:v1:${passwords.join("|")}`)
+    .digest();
   const ttlSeconds = DEFAULT_TTL_SECONDS;
 
   function sign(exp) {
@@ -131,7 +138,7 @@ export function createReportAdminApi({
           });
           return true;
         }
-        if (!safeEqual(String(body.password || ""), password)) {
+        if (!passwords.some(candidate => safeEqual(String(body.password || ""), candidate))) {
           sendJson(res, 401, { ok: false, error: { code: "INVALID_CREDENTIALS", message: "管理口令不正确。" } });
           return true;
         }

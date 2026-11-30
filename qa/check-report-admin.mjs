@@ -74,6 +74,11 @@ assert(
 
 assert(admin.includes('MARKET_ADMIN_PASSWORD'), '管理口令必须独立成一把（MARKET_ADMIN_PASSWORD）');
 assert(admin.includes('MIN_PASSWORD_LENGTH = 8'), '管理口令必须有最短长度，避免形同虚设');
+assert(admin.includes('.split("|")'), '支持用 | 分隔多个口令（免得上一个口令一改就把自己锁在外面）');
+assert(
+  /filter\(value => value\.length >= MIN_PASSWORD_LENGTH\)/.test(admin),
+  '太短的口令必须被忽略，不能因为写了 | 就把弱口令放进来'
+);
 assert(admin.includes('ADMIN_NOT_CONFIGURED'), '未配置口令时必须明确报"未配置"，不得静默放开');
 assert(admin.includes('ADMIN_AUTH_REQUIRED'), '未登录必须 401');
 assert(admin.includes('HttpOnly') && admin.includes('SameSite=Strict'), '管理 cookie 必须 HttpOnly + SameSite=Strict');
@@ -293,6 +298,28 @@ const configuredEnv = { MARKET_ADMIN_PASSWORD: 'admin-pass-2026' };
   const expired = makeResponse();
   await api(makeRequest({ cookie: 'dw_admin=1000000000000.whatever' }), expired, '/api/market-admin/records');
   assert.equal(expired.statusCode, 401, '过期 cookie 必须 401');
+
+    // 多口令：a|b 两个都能进（他前后给过两个值）
+  {
+    const multi = makeHarness({ MARKET_ADMIN_PASSWORD: 'admin-pass-2026|another-pass-2026' });
+    const firstPwd = makeResponse();
+    await multi.api(makeRequest({ method: 'POST', body: { password: 'admin-pass-2026' } }), firstPwd, '/api/market-admin/login');
+    assert.equal(firstPwd.statusCode, 200, '第一个口令要能用');
+    const secondPwd = makeResponse();
+    await multi.api(makeRequest({ method: 'POST', body: { password: 'another-pass-2026' } }), secondPwd, '/api/market-admin/login');
+    assert.equal(secondPwd.statusCode, 200, '第二个口令也要能用');
+    const thirdPwd = makeResponse();
+    await multi.api(makeRequest({ method: 'POST', body: { password: 'not-in-list-2026' } }), thirdPwd, '/api/market-admin/login');
+    assert.equal(thirdPwd.statusCode, 401, '不在列表里的口令必须拒绝');
+  }
+
+  // 只有弱口令时等于没配
+  {
+    const weak = makeHarness({ MARKET_ADMIN_PASSWORD: 'abc|123' });
+    const weakRes = makeResponse();
+    await weak.api(makeRequest(), weakRes, '/api/market-admin/records');
+    assert.equal(weakRes.statusCode, 503, '全是短口令时必须当"未配置"处理，不能放行');
+  }
 
   // 改口令后旧 cookie 全失效
   const rotated = makeHarness({ MARKET_ADMIN_PASSWORD: 'another-pass-2026' });
