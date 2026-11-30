@@ -7,6 +7,7 @@ import { createDiagnosticStore } from "./wealth-agent-diagnostics.js";
 import { createStrategyAuthService } from "./strategy-auth.js";
 import { createOfficeTourAuthService } from "./office-tour-auth.js";
 import { createMarketFileChannel } from "./market-file-channel.js";
+import { createReportApi } from "./report-api.js";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 
@@ -253,14 +254,14 @@ function protectedScopeForPath(pathname) {
   return entry ? entry.scope : "";
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
   return new Promise((resolveBody, rejectBody) => {
     let raw = "";
     let size = 0;
     req.setEncoding("utf8");
     req.on("data", chunk => {
       size += Buffer.byteLength(chunk, "utf8");
-      if (size > MAX_JSON_BODY_BYTES) {
+      if (size > maxBytes) {
         rejectBody(new WorkBuddyError("请求内容过大。", 413, "REQUEST_TOO_LARGE"));
         req.destroy();
         return;
@@ -672,6 +673,12 @@ export function createDreamworksServer(options = {}) {
     }
   });
   const marketFileChannel = options.marketFileChannel || createMarketFileChannel({ env: process.env });
+  const reportApi = options.reportApi || createReportApi({
+    fileChannel: marketFileChannel,
+    sendJson,
+    readJsonBody,
+    assertWithinRateLimit
+  });
   const strategyAuthService = options.strategyAuthService || createStrategyAuthService();
   const officeTourAuthService = options.officeTourAuthService || createOfficeTourAuthService();
   return http.createServer(async (req, res) => {
@@ -685,6 +692,7 @@ export function createDreamworksServer(options = {}) {
       sendJson(res, 404, { ok: false, error: { code: "NOT_FOUND", message: "接口不存在。" } });
       return;
     }
+    if (await reportApi(req, res, pathname)) return;
     if (await handleWealthAgentApi(req, res, pathname, agentService, diagnostics)) return;
     if (await handleWealthAgentApi(req, res, pathname, marketAgentService, diagnostics, "/api/market-agent", marketFileChannel)) return;
     if (await handleStrategyAuthApi(req, res, pathname, strategyAuthService)) return;

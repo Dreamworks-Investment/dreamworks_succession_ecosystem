@@ -1,0 +1,44 @@
+import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { renderReportDocx } from '../report-render.js';
+
+const root = new URL('../', import.meta.url);
+const read = path => readFileSync(new URL(path, root), 'utf8');
+
+const server = read('server.js');
+const api = read('report-api.js');
+
+// 路由挂载与鉴权边界
+assert(server.includes('import { createReportApi } from "./report-api.js"'), 'server 必须引入报告生成接口');
+assert(server.includes('createReportApi({'), 'server 必须实例化报告生成接口');
+assert(server.includes('if (await reportApi(req, res, pathname)) return;'), 'server 必须注册报告生成接口路由');
+assert(server.includes('readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES)'), 'readJsonBody 必须支持自定义上限（正文可达数 MB）');
+
+// 端点只挂在 market 前缀下，复用既有 grant 守卫，不新增权限面
+assert(api.includes('"/api/market-agent/report"'), '接口必须挂在 /api/market-agent/report 前缀下');
+assert(api.includes('pathname.startsWith("/api/market-agent/report")'), '接口必须按前缀判定');
+assert(!api.includes('"cases"') && !api.includes('"value"'), '报告接口不得自行判定其他 scope');
+
+// 输入校验与安全
+assert(api.includes('MARKDOWN_REQUIRED'), '必须拦截缺少正文的请求');
+assert(api.includes('COMPANY_REQUIRED'), '必须拦截缺少公司名的请求');
+assert(api.includes('filename*=UTF-8') || api.includes("filename*=UTF-8''"), '下载文件名必须做 RFC 5987 中文编码');
+assert(api.includes('no-store'), '报告响应不得被缓存');
+assert(api.includes('RATE_LIMITED'), '报告生成必须有限流');
+
+// 排版规格不重复定义：只允许从 report-render.js 取
+assert(api.includes('import { renderReportDocx } from "./report-render.js"'), '版式必须复用 report-render.js');
+assert(!api.includes('华文楷体'), '接口层不得硬编码字体（规格只在 report-render.js 一处）');
+assert(!api.includes('pgMar'), '接口层不得硬编码页面参数');
+
+// 冒烟：真实渲染一份最小报告，确认能出合法 zip（docx 即 zip）
+const buf = renderReportDocx({
+  markdown: '# 一、测试章节\n\n这是一段正文。\n\n## （一）子节\n\n- 要点一\n- 要点二\n\n| 指标 | 数值 |\n| --- | --- |\n| 投资额 | 3,000 万 |\n',
+  company: '测试公司',
+  versionLabel: '简版'
+});
+assert(Buffer.isBuffer(buf), 'renderReportDocx 必须返回 Buffer');
+assert(buf.length > 2000, `最小报告不应小于 2KB，实际 ${buf.length}`);
+assert(buf[0] === 0x50 && buf[1] === 0x4b, 'docx 必须是合法 zip（PK 头）');
+
+console.log(`PASS report-api（冒烟输出 ${buf.length} 字节）`);
