@@ -465,10 +465,15 @@ class AcpConnection {
     }
   }
 
-  async prompt(sessionId, text, emit, trace) {
+  async prompt(sessionId, text, emit, trace, options = {}) {
     if (this.activeTurn) {
       throw new WorkBuddyError("上一轮专家诊断尚未结束，请稍候。", 409, "PROMPT_IN_PROGRESS");
     }
+    // 追问可以带截图：ACP 的 prompt 是内容块数组，除 text 外还能塞 image 块。
+    // 文字放前面、图片放后面——问题是"这张图里这段话什么意思"，图是补充材料。
+    const contentParts = Array.isArray(options.parts) && options.parts.length
+      ? [{ type: "text", text }, ...options.parts]
+      : [{ type: "text", text }];
     let activeSessionId = sessionId;
     if (!this.notificationAlive && !this.closed) {
       trace?.event("acp.reconnect", "start", { reason: "notification_channel_inactive" });
@@ -489,7 +494,7 @@ class AcpConnection {
     try {
       const result = await this.rpc(
         "session/prompt",
-        { sessionId: activeSessionId, prompt: [{ type: "text", text }] },
+        { sessionId: activeSessionId, prompt: contentParts },
         180_000,
         trace
       );
@@ -662,6 +667,25 @@ export function pickAcpUsage(raw) {
     requests: num(raw.requests) || 1,
     model: typeof raw.model === "string" ? raw.model : ""
   };
+}
+
+/**
+ * 把前端传来的截图转成 ACP 的 image 内容块。
+ * 只认 png/jpeg/webp，单张 base64 上限 4MB，一次最多 3 张——再多模型也看不过来，
+ * 而且每一张都按图片 token 计费，没必要让用户一次贴十张。
+ */
+export function buildImageParts(images) {
+  if (!Array.isArray(images) || !images.length) return undefined;
+  const ALLOWED = new Set(["image/png", "image/jpeg", "image/webp"]);
+  const parts = [];
+  for (const image of images.slice(0, 3)) {
+    const mimeType = String(image?.mimeType || "").toLowerCase();
+    const data = String(image?.data || "");
+    if (!ALLOWED.has(mimeType) || !data) continue;
+    if (data.length > 4 * 1024 * 1024) continue;
+    parts.push({ type: "image", mimeType, data });
+  }
+  return parts.length ? parts : undefined;
 }
 
 export function createWealthAgentService({
@@ -1101,7 +1125,7 @@ export function createWealthAgentService({
     });
   }
 
-  async function prompt(publicId, text, emit, suppliedTrace) {
+  async function prompt(publicId, text, emit, suppliedTrace, options = {}) {
     const trace = suppliedTrace || diagnostics.start("wealth-agent.session.prompt", {
       ...diagnosticMetadata(),
       publicSessionIdPresent: Boolean(publicId)
@@ -1115,8 +1139,14 @@ export function createWealthAgentService({
       }
       // 每轮对话单独记一行台账，方便对账「这次追问又花了多少」
       record.usage = { calls: 0, inputBytes: 0, outputChars: 0, durationMs: 0 };
+      const imageParts = buildImageParts(options.images);
       try {
-        const result = await runTurn(record, text, emit, trace);
+        // 带截图的追问不重发底稿：底稿和刚生成的正文都在同一会话的历史里，
+        // 再灌一遍几十 KB 纯属白烧 token。
+        const result = await runTurn(record, text, emit, trace, {
+          withEnvelope: options.withEnvelope ?? !imageParts,
+          imageParts
+        });
         if (ownsTrace) trace.finish("success", { stopReason: result.stopReason || "end_turn" });
         await ledgerWrite(record, { kind: "chat", ok: true, trace });
         return result;
@@ -1211,7 +1241,9 @@ export function createWealthAgentService({
       emit(event);
     };
     try {
-      const result = await record.acp.prompt(record.acpSessionId, outgoing, tappedEmit, trace);
+      const result = await record.acp.prompt(record.acpSessionId, outgoing, tappedEmit, trace, {
+        parts: options.imageParts
+      });
       usage.calls += 1;
       usage.inputBytes += promptBytes;
       usage.outputChars += outputChars;

@@ -718,15 +718,118 @@
   function showFollowUps(show) {
     const box = get('market-agent-followups');
     if (box) box.hidden = !show;
+    if (!show) clearShots();
   }
 
-  function askFollowUp(text) {
+  // 追问可以贴截图：报告哪一段看不懂，截下来直接问最快。
+  // 支持点按钮选图，也支持直接 Ctrl+V 粘到输入框——后者才是真实用法。
+  const MAX_SHOTS = 3;
+  const SHOT_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+  const MAX_SHOT_BYTES = 1.5 * 1024 * 1024;
+  const SHOTS_HINT = '也可以直接把截图粘贴到下面输入框（Ctrl+V），最多 3 张';
+  const pendingShots = [];
+
+  function setShotsHint(text, isError) {
+    const node = get('market-agent-shots-hint');
+    if (!node) return;
+    node.textContent = text;
+    node.classList.toggle('is-error', Boolean(isError));
+  }
+
+  function renderShots() {
+    const box = get('market-agent-shots');
+    if (!box) return;
+    Array.from(box.querySelectorAll('img')).forEach(img => URL.revokeObjectURL(img.src));
+    box.textContent = '';
+    box.hidden = pendingShots.length === 0;
+    pendingShots.forEach((file, index) => {
+      const item = document.createElement('div');
+      item.className = 'market-agent-shot';
+      const img = document.createElement('img');
+      img.alt = `待提问截图 ${index + 1}`;
+      img.src = URL.createObjectURL(file);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'market-agent-shot-remove';
+      remove.setAttribute('aria-label', `移除第 ${index + 1} 张截图`);
+      remove.textContent = '×';
+      remove.addEventListener('click', () => {
+        URL.revokeObjectURL(img.src);
+        pendingShots.splice(index, 1);
+        renderShots();
+      });
+      item.append(img, remove);
+      box.append(item);
+    });
+    setShotsHint(
+      pendingShots.length ? `已选 ${pendingShots.length} 张截图，最多 ${MAX_SHOTS} 张` : SHOTS_HINT,
+      false
+    );
+  }
+
+  function addShots(fileList) {
+    const files = Array.from(fileList || []);
+    for (const file of files) {
+      if (pendingShots.length >= MAX_SHOTS) {
+        setShotsHint(`最多 ${MAX_SHOTS} 张截图，请先删掉一张`, true);
+        break;
+      }
+      if (!SHOT_TYPES.includes(file.type)) {
+        setShotsHint('只支持 png / jpg / webp 格式的截图', true);
+        continue;
+      }
+      if (file.size > MAX_SHOT_BYTES) {
+        setShotsHint('单张截图请控制在 1.5MB 以内，太大的截图请裁一下', true);
+        continue;
+      }
+      pendingShots.push(file);
+    }
+    renderShots();
+  }
+
+  function clearShots() {
+    pendingShots.length = 0;
+    renderShots();
+    setShotsHint(SHOTS_HINT, false);
+  }
+
+  function readShot(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || '');
+        const comma = result.indexOf(',');
+        if (comma < 0) { reject(new Error('截图读取失败')); return; }
+        resolve({ mimeType: file.type, data: result.slice(comma + 1) });
+      };
+      reader.onerror = () => reject(new Error('截图读取失败'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function collectShots() {
+    if (!pendingShots.length) return [];
+    const images = await Promise.all(pendingShots.map(readShot));
+    clearShots();
+    return images;
+  }
+
+  async function askFollowUp(text) {
     const value = String(text || '').trim();
     if (!value || !state.sessionId || state.busy) return;
     const input = get('market-agent-input');
     if (input) input.value = '';
+    const images = await collectShots();
     // 不传 asReport：这轮只做解释，答案不会并入导出正文
-    streamPrompt(value, value);
+    streamPrompt(value, value, {
+      progress: true,
+      images,
+      progressLabel: images.length ? '正在看截图…' : '正在整理回答…',
+      streamingLabel: '正在输出回答…',
+      progressHint: images.length
+        ? '带截图的提问要 1–2 分钟（模型要读图），请不要关闭页面。'
+        : '追问通常 20–60 秒，请不要关闭页面。'
+    });
   }
 
   async function streamPrompt(prompt, displayText, options = {}) {
@@ -745,10 +848,12 @@
     let receivedText = false;
     let promptTraceId = '';
     try {
+      const payload = { prompt };
+      if (Array.isArray(options.images) && options.images.length) payload.images = options.images;
       const response = await fetch(`${API}/session/${encodeURIComponent(state.sessionId)}/prompt`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
-        body: JSON.stringify({ prompt })
+        body: JSON.stringify(payload)
       });
       if (!response.ok) throw new Error('市场专员请求失败。');
       if (!response.body) throw new Error('浏览器未收到流式响应。');
@@ -803,7 +908,11 @@
           reportRounds.push(assistantContent.textContent);
           syncExportPanel();
         }
-        if (progress) progress.finish(`正文已生成：约 ${assistantContent.textContent.length.toLocaleString('zh-CN')} 字`);
+        if (progress) {
+          progress.finish(options.asReport
+            ? `正文已生成：约 ${assistantContent.textContent.length.toLocaleString('zh-CN')} 字`
+            : '回答已完成');
+        }
       }
       setBusy(false, receivedText ? '本轮完成 · 可导出报告' : '本轮完成');
       get('market-agent-input')?.focus();
@@ -1051,7 +1160,9 @@
     event.preventDefault();
     const input = get('market-agent-input');
     const value = (input?.value || '').trim();
-    if (!value || state.busy) return;
+    // 只贴了截图、没打字也允许发送，但提示一句，否则模型不知道你想问什么
+    if (!value && !pendingShots.length) return;
+    if (state.busy) return;
     if (REQUIRE_REPORT_FILE && !hasReportFile()) {
       syncSendState();
       get('market-agent-upload-report')?.focus();
@@ -1061,7 +1172,18 @@
     try {
       // 先把本地文件真正送进服务端 workspace，再发送提问。
       await uploadAttachments();
-      await streamPrompt(value, value);
+      const images = await collectShots();
+      if (images.length) {
+        await streamPrompt(value || '这张截图里我圈出来的内容是什么意思？', value || '（截图提问）', {
+          progress: true,
+          images,
+          progressLabel: '正在看截图…',
+          streamingLabel: '正在输出回答…',
+          progressHint: '带截图的提问要 1–2 分钟（模型要读图），请不要关闭页面。'
+        });
+      } else {
+        await streamPrompt(value, value);
+      }
     } catch (error) {
       if (input && !input.value) input.value = value;
       appendMessage('error', error.message || '附件上传失败，请重试。');
@@ -1387,6 +1509,22 @@
     // 报告生成后的追问入口：点一下就把问题发出去，不用自己琢磨怎么问
     document.querySelectorAll('[data-market-followup]').forEach(button => {
       button.addEventListener('click', () => askFollowUp(button.dataset.marketFollowup));
+    });
+    // 截图提问：点按钮选图，或者直接把截图粘进输入框
+    const shotInput = get('market-agent-shot-input');
+    get('market-agent-shot-add')?.addEventListener('click', () => shotInput?.click());
+    shotInput?.addEventListener('change', () => {
+      addShots(shotInput.files);
+      shotInput.value = '';
+    });
+    get('market-agent-input')?.addEventListener('paste', event => {
+      const files = Array.from(event.clipboardData?.items || [])
+        .filter(item => item.kind === 'file' && String(item.type).startsWith('image/'))
+        .map(item => item.getAsFile())
+        .filter(Boolean);
+      if (!files.length) return;
+      event.preventDefault();
+      addShots(files);
     });
     get('market-agent-form')?.addEventListener('submit', onSubmit);
     get('market-agent-back')?.addEventListener('click', returnToLaunch);

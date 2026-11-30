@@ -42,6 +42,8 @@ loadLocalEnv();
 const DEFAULT_PORT = Number(process.env.PORT || 8000);
 const DEFAULT_HOST = "0.0.0.0";
 const MAX_JSON_BODY_BYTES = 220 * 1024;
+// 追问可以带截图（base64 内联），普通接口仍按 220KB 收紧，只有 prompt 放宽。
+const MAX_PROMPT_BODY_BYTES = 5 * 1024 * 1024;
 const REQUEST_BUCKETS = new Map();
 const DEFAULT_DIAGNOSTICS = createDiagnosticStore();
 const PROTECTED_PATH_SCOPES = [
@@ -465,7 +467,7 @@ export async function handleWealthAgentApi(req, res, pathname, agentService, dia
     const promptMatch = pathname.match(new RegExp(`^${escapedPrefix}/session/([a-f0-9-]+)/prompt$`, "i"));
     if (promptMatch && req.method === "POST") {
       assertWithinRateLimit(req, `${pathPrefix}:prompt`, 40, 10 * 60 * 1000);
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, MAX_PROMPT_BODY_BYTES);
       res.writeHead(200, {
         "Content-Type": "application/x-ndjson; charset=utf-8",
         "Cache-Control": "no-store, no-transform",
@@ -478,11 +480,17 @@ export async function handleWealthAgentApi(req, res, pathname, agentService, dia
         if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(event) + "\n");
       };
       emit({ type: "trace", traceId: trace.traceId });
-      emit({ type: "status", text: "请求已提交，专家正在分析…" });
+      const hasImages = Array.isArray(body.images) && body.images.length > 0;
+      emit({
+        type: "status",
+        text: hasImages ? "正在看截图，请稍候…" : "请求已提交，专家正在分析…"
+      });
       const heartbeat = setInterval(() => emit({ type: "heartbeat" }), 15_000);
       heartbeat.unref?.();
       try {
-        const result = await agentService.prompt(promptMatch[1], body.prompt, emit, trace);
+        const result = await agentService.prompt(promptMatch[1], body.prompt, emit, trace, {
+          images: body.images
+        });
         const diagnostic = trace.finish("success", { stopReason: result.stopReason || "end_turn" });
         emit({ type: "done", stopReason: result.stopReason || "end_turn", traceId: trace.traceId, diagnostic });
       } catch (error) {

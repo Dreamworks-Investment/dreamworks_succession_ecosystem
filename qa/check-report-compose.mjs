@@ -200,7 +200,7 @@ assert(frontSrc.includes("composedInspection"), "体检结果要留在前端状�
 const versionMatch = htmlSrc.match(/js\/market-agent\.js\?v=(\d+)/);
 assert(versionMatch, "index.html 里找不到 market-agent.js 的版本号");
 if (versionMatch) {
-  assert(Number(versionMatch[1]) >= 20, `前端脚本改了必须升版本号，当前 v=${versionMatch[1]}`);
+  assert(Number(versionMatch[1]) >= 21, `前端脚本改了必须升版本号，当前 v=${versionMatch[1]}`);
 }
 
 /* ---------------- 分章进度条（用户明确要求：不能让人以为卡死） ---------------- */
@@ -247,8 +247,8 @@ assert(
   "简版流式输出时字数要实时累加"
 );
 assert(
-  /if \(progress\) progress\.finish\(/.test(frontSrc),
-  "简版结束时要把进度条置为完成态"
+  frontSrc.includes("progress.finish(options.asReport"),
+  "结束时要把进度条置为完成态，且区分「正文已生成」和「回答已完成」"
 );
 assert(
   /if \(progress\) progress\.fail\(/.test(frontSrc),
@@ -300,10 +300,37 @@ assert(
 );
 
 
+/* ---------------- 截图追问（用户要求：看不懂的地方截图就能问） ---------------- */
+
+assert(htmlSrc.includes('id="market-agent-shot-input"'), "要有截图选择入口");
+assert(htmlSrc.includes('accept="image/png,image/jpeg,image/webp"'), "只收 png/jpg/webp");
+assert(htmlSrc.includes('id="market-agent-shots"'), "要有截图缩略图区");
+assert(htmlSrc.includes("Ctrl+V"), "要告诉用户可以粘贴截图，这是他真实的用法");
+
+assert(frontSrc.includes("function addShots("), "要有截图校验与入队");
+assert(frontSrc.includes("MAX_SHOTS"), "要限制张数，不然一次贴十张按图片 token 计费");
+assert(frontSrc.includes("MAX_SHOT_BYTES"), "要限制单张体积，base64 会撑爆请求体");
+assert(frontSrc.includes("addEventListener('paste'"), "输入框要支持粘贴截图");
+assert(frontSrc.includes("reader.readAsDataURL(file)"), "截图要转 base64 才能随 prompt 发出去");
+assert(frontSrc.includes("payload.images = options.images"), "图片要真的进请求体");
+
+const serverSrc2 = serverSrc;
+assert(serverSrc2.includes("MAX_PROMPT_BODY_BYTES"), "prompt 接口要单独放宽体积上限，否则截图一贴就 413");
+assert(serverSrc2.includes("images: body.images"), "服务端要把截图透传给 agent");
+
+assert(agentSrc.includes("function buildImageParts("), "agent 要把截图转成 ACP image 内容块");
+assert(agentSrc.includes('type: "image"'), "ACP 内容块类型必须是 image");
+assert(agentSrc.includes("parts: options.imageParts"), "runTurn 要把图片块传给 ACP");
+assert(
+  agentSrc.includes("withEnvelope: options.withEnvelope ?? !imageParts"),
+  "带截图追问不该重发底稿，白烧 token"
+);
+
+
 const cssVersion = htmlSrc.match(/value-agent-websdk\.css\?v=(\d+)/);
 assert(cssVersion, "index.html 里找不到样式版本号");
 if (cssVersion) {
-  assert(Number(cssVersion[1]) >= 14, `样式改了必须升版本号，当前 v=${cssVersion[1]}`);
+  assert(Number(cssVersion[1]) >= 15, `样式改了必须升版本号，当前 v=${cssVersion[1]}`);
 }
 
 if (failures.length) {

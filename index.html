@@ -14,7 +14,7 @@
 <link href="css/strategy-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/strategy-auth.css?v=1" rel="stylesheet"/>
 <link href="css/value-investment-intro.css?v=2" rel="stylesheet"/>
-<link href="css/value-agent-websdk.css?v=14" rel="stylesheet"/>
+<link href="css/value-agent-websdk.css?v=15" rel="stylesheet"/>
 <link href="css/service-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/wealth-diagnosis.css?v=2" rel="stylesheet"/>
 <link href="css/wealth-agent.css?v=2" rel="stylesheet"/>
@@ -2333,6 +2333,12 @@
 </section>
 <div class="market-agent-followups" hidden id="market-agent-followups">
 <p class="market-agent-followups-title">报告已生成，还有看不懂的地方可以直接问它</p>
+<div class="market-agent-shots" hidden id="market-agent-shots"></div>
+<div class="market-agent-followups-actions">
+<button class="market-agent-shot-add" id="market-agent-shot-add" type="button">＋ 截图提问</button>
+<input accept="image/png,image/jpeg,image/webp" hidden id="market-agent-shot-input" multiple type="file"/>
+<span class="market-agent-shots-hint" id="market-agent-shots-hint">也可以直接把截图粘贴到下面输入框（Ctrl+V），最多 3 张</span>
+</div>
 <div class="market-agent-followups-list" role="group" aria-label="就这份报告提问">
 <button data-market-followup="这份报告的核心结论，用三句话讲给我听" type="button">三句话讲结论</button>
 <button data-market-followup="报告里哪些数字是估算的？依据是什么？哪些必须核过才能对外用？" type="button">哪些数字不能直接用</button>
@@ -2343,7 +2349,7 @@
 </div>
 <form class="wealth-agent-composer" id="market-agent-form">
 <label class="sr-only" for="market-agent-input">向梦工场市场专员提问</label>
-<textarea id="market-agent-input" maxlength="6000" placeholder="补充你的研究需求或想问市场专员的问题…" rows="3"></textarea>
+<textarea id="market-agent-input" maxlength="6000" placeholder="想问什么？看不懂的段落可以截图粘进来一起问…" rows="3"></textarea>
 <button class="btn btn-primary" id="market-agent-send" type="submit">发送</button>
 </form>
 <div class="wealth-agent-console-actions">
@@ -3350,7 +3356,7 @@
 <!-- STRATEGY_AGENT_PROTECTED_END -->
 <script type="module" src="js/value-agent-websdk.js?v=1"></script>
 <script src="js/report-export.js?v=1"></script>
-<script src="js/market-agent.js?v=20"></script>
+<script src="js/market-agent.js?v=21"></script>
 <script type="module" src="js/service-agent-websdk.js?v=2"></script>
 <script src="js/academy-assessment.js"></script>
 <script src="js/final-business-pages.js?v=6"></script>
