@@ -273,9 +273,10 @@ export function inspectReport(markdown, options = {}) {
   stats.residualSameAsAbove = (text.match(/同上/g) || []).length;
   if (stats.residualSameAsAbove > 0) issues.push(`表格里残留「同上」${stats.residualSameAsAbove} 处，应写成「待核」`);
 
-  // 空单元格：Markdown 表格里 || 或 | | 相邻
+  // 空单元格：Markdown 表格里 || 或 | | 相邻。
+  // 只统计不报问题——report-render.js 会按最大列数把每行补齐，不会出现列错位；
+  // 这条在旧的 python 通道（doc_insert_markdown 会吞掉空单元格）才是硬伤。
   stats.emptyCells = (text.match(/\|[ \t]*\|/g) || []).length;
-  if (stats.emptyCells > 0) issues.push(`表格存在空单元格 ${stats.emptyCells} 处，易导致列错位`);
 
   if (mode === "C" || mode === "D") {
     for (const word of UNLISTED_REDLINES) {

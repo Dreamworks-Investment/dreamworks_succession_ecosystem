@@ -147,7 +147,8 @@ const badCheck = inspectReport(badReport, { mode: "C" });
 assert(!badCheck.ok, "有明显硬伤的正文必须报不通过");
 assert(badCheck.issues.some(i => i.includes("买入")), "应抓到买卖指令红线");
 assert(badCheck.issues.some(i => i.includes("同上")), "应抓到「同上」");
-assert(badCheck.issues.some(i => i.includes("空单元格")), "应抓到空单元格");
+assert(badCheck.stats.emptyCells > 0, "空单元格应被统计到");
+assert(!badCheck.issues.some(i => i.includes("空单元格")), "空单元格只统计不报问题——排版器会补齐列数");
 assert(badCheck.issues.some(i => i.includes("重复")), "应抓到重复章标题");
 
 const shortCheck = inspectReport("# 第一章：开头\n就写了这么点", { mode: "C" });
