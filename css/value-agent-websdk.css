@@ -266,26 +266,59 @@
 .market-version-option:disabled { opacity: .5; cursor: not-allowed; }
 .market-version-option.is-selected { border-color: #0a2946; background: #fffdf6; }
 
-.market-hub { margin: 0; padding: 2px 0 6px; }
-.market-hub-kicker, .market-coming .market-hub-kicker { margin: 0 0 6px; color: #9a7422; font-size: .62rem; font-weight: 800; letter-spacing: .2em; text-align: left; }
-.market-hub h4 { margin: 0 0 8px; color: #0a2946; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 1.2rem; }
-.market-hub-desc { margin: 0 0 18px; color: #52687c; font-size: .82rem; line-height: 1.6; }
-.market-hub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(236px, 1fr)); gap: 14px; }
-.market-hub-card { display: flex; flex-direction: column; gap: 8px; padding: 20px 18px; text-align: left; border: 1px solid #d7e2ea; border-radius: 14px; background: #fff; cursor: pointer; transition: border-color .18s, transform .18s, box-shadow .18s; }
-.market-hub-card:hover { border-color: #b08d2f; transform: translateY(-2px); box-shadow: 0 10px 24px rgba(10, 41, 70, .08); }
-.market-hub-card-tag { align-self: flex-start; padding: 3px 9px; border-radius: 999px; font-size: .62rem; font-weight: 700; letter-spacing: .08em; }
-.market-hub-card.is-ready .market-hub-card-tag { background: rgba(176, 141, 47, .12); color: #8a6a18; }
-.market-hub-card.is-coming { background: #fafbfc; }
-.market-hub-card.is-coming .market-hub-card-tag { background: #eef2f6; color: #7b8b9a; }
-.market-hub-card strong { color: #0a2946; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 1.05rem; }
-.market-hub-card-desc { color: #52687c; font-size: .78rem; line-height: 1.65; }
-.market-hub-card-go { margin-top: 4px; color: #b08d2f; font-size: .76rem; font-weight: 700; }
-.market-coming { margin: 0; padding: 30px 20px; border: 1px dashed #cfdae4; border-radius: 14px; background: #fafbfc; text-align: center; }
-.market-coming h4 { margin: 0 0 8px; color: #0a2946; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 1.1rem; }
+/* 第一层：两个窗口的选择页。
+   注意 #page-value .market-agent-websdk-view 的左右 padding 是 0，宽度全靠各区块自身的
+   max-width 收口；漏写就会整块贴到屏幕两边（已踩过一次）。 */
+.market-hub {
+  max-width: 980px;
+  margin: 0 auto 20px;
+  padding: 34px 38px 38px;
+  border: 1px solid #e4ebf2;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 16px 36px rgba(4, 18, 34, .14);
+}
+.market-hub-kicker { margin: 0 0 10px; color: #b08d2f; font-size: .6rem; font-weight: 700; letter-spacing: .28em; }
+.market-hub h4 { margin: 0 0 10px; color: #0a2946; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 1.35rem; font-weight: 600; }
+.market-hub-desc { margin: 0 0 26px; color: #5c7185; font-size: .8rem; line-height: 1.8; }
+.market-hub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+.market-hub-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 24px 22px 20px;
+  text-align: left;
+  border: 1px solid #dde6ee;
+  border-radius: 14px;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color .2s ease, transform .2s ease, box-shadow .2s ease;
+}
+.market-hub-card:hover { border-color: #c9a44b; transform: translateY(-3px); box-shadow: 0 14px 28px rgba(10, 41, 70, .1); }
+.market-hub-card strong { color: #0a2946; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 1.08rem; }
+.market-hub-card-desc { color: #5c7185; font-size: .78rem; line-height: 1.75; }
+.market-hub-card-go { margin-top: auto; padding-top: 8px; color: #b08d2f; font-size: .76rem; font-weight: 700; }
+.market-hub-card.is-coming { background: #fafbfc; border-color: #e9eff5; }
+.market-hub-card.is-coming strong { color: #3f5568; }
+.market-hub-card.is-coming .market-hub-card-go { color: #9aa9b6; font-weight: 400; }
+.market-coming {
+  max-width: 980px;
+  margin: 0 auto 20px;
+  padding: 46px 38px;
+  border: 1px dashed #cfdae4;
+  border-radius: 18px;
+  background: #fafbfc;
+  text-align: center;
+}
 .market-coming .market-hub-kicker { text-align: center; }
-.market-coming-desc { margin: 0 auto 16px; max-width: 470px; color: #52687c; font-size: .8rem; line-height: 1.7; }
-.market-coming-back { padding: 8px 16px; border: 1px solid #cfdae4; border-radius: 8px; background: #fff; color: #0a2946; font-size: .8rem; cursor: pointer; }
+.market-coming h4 { margin: 0 0 10px; color: #0a2946; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 1.15rem; }
+.market-coming-desc { margin: 0 auto 20px; max-width: 470px; color: #5c7185; font-size: .8rem; line-height: 1.8; }
+.market-coming-back { padding: 9px 18px; border: 1px solid #cfdae4; border-radius: 8px; background: #fff; color: #0a2946; font-size: .8rem; cursor: pointer; transition: border-color .18s, color .18s; }
 .market-coming-back:hover { border-color: #b08d2f; color: #8a6a18; }
+@media (max-width: 768px) {
+  .market-hub, .market-coming { margin-inline: 16px; padding: 26px 20px; border-radius: 14px; }
+  .market-hub h4 { font-size: 1.15rem; }
+}
 .market-agent-generate {
   margin: 0;
   padding: 18px;
