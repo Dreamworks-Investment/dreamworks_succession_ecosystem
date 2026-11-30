@@ -49,11 +49,13 @@ export function summarizeUsage(entries = []) {
     outputChars: 0,
     inputTokens: 0,
     outputTokens: 0,
-    durationMs: 0
+    durationMs: 0,
+    realCount: 0
   };
   for (const row of rows) {
     if (row.ok === false) total.failed += 1;
     else total.ok += 1;
+    if (row.tokenSource === "cloud") total.realCount += 1;
     total.calls += Number(row.calls) || 0;
     total.inputBytes += Number(row.inputBytes) || 0;
     total.outputChars += Number(row.outputChars) || 0;
@@ -67,13 +69,15 @@ export function summarizeUsage(entries = []) {
 
 export function formatUsageSummary(total = {}) {
   const minutes = total.minutes ?? Math.round(((total.durationMs || 0) / 60000) * 10) / 10;
-  return [
+  const parts = [
     `报告 ${total.count || 0} 份（成功 ${total.ok || 0} / 失败 ${total.failed || 0}）`,
     `云端调用 ${total.calls || 0} 次`,
     `输入约 ${(total.inputTokens || 0).toLocaleString("zh-CN")} token`,
     `输出约 ${(total.outputTokens || 0).toLocaleString("zh-CN")} token`,
     `累计耗时 ${minutes} 分钟`
-  ].join(" · ");
+  ];
+  if (total.realCount) parts.push(`其中 ${total.realCount} 份为云端真实用量`);
+  return parts.join(" · ");
 }
 
 /**
@@ -101,10 +105,17 @@ export function createUsageLedger(options = {}) {
           inputBytes: Number(entry.inputBytes) || 0,
           outputChars: Number(entry.outputChars) || 0,
           durationMs: Number(entry.durationMs) || 0,
-          inputTokens: Number(entry.inputTokens) || estimateTokensFromBytes(entry.inputBytes),
+          // 云端 usage_update 报过真实用量就用它（tokenSource=cloud），否则按字节/字数估算
+          inputTokens: Number.isFinite(Number(entry.inputTokens))
+            ? Number(entry.inputTokens)
+            : estimateTokensFromBytes(entry.inputBytes),
           // 有正文就按中英混排折算；只给了字数就按「1 字≈1 token」保守计（研报正文以中文为主）
-          outputTokens: Number(entry.outputTokens)
-            || (entry.outputText ? estimateTokens(entry.outputText) : Math.round(Number(entry.outputChars) || 0)),
+          outputTokens: Number.isFinite(Number(entry.outputTokens))
+            ? Number(entry.outputTokens)
+            : (entry.outputText ? estimateTokens(entry.outputText) : Math.round(Number(entry.outputChars) || 0)),
+          tokenSource: entry.tokenSource === "cloud" ? "cloud" : "estimate",
+          cachedReadTokens: Number(entry.cachedReadTokens) || 0,
+          model: entry.model || "",
           chapters: Number(entry.chapters) || 0,
           batches: Number(entry.batches) || 0,
           traceId: entry.traceId || "",

@@ -71,12 +71,28 @@ assert.equal(total.minutes, 9.4);
 const text = formatUsageSummary(total);
 assert.ok(text.includes("3 份") && text.includes("9 次"), `汇总文本不对：${text}`);
 
-/* ---------- ③ 台账读不到时不能炸 ---------- */
+/* ---------- ③ 云端真实用量要优先于估算 ---------- */
+const realLedger = createUsageLedger({ filePath: join(dir, "real.jsonl") });
+const realRow = await realLedger.record({
+  kind: "chat", mode: "B", ok: true, calls: 1,
+  inputBytes: 10, outputChars: 4,
+  inputTokens: 19_431, outputTokens: 3, cachedReadTokens: 0,
+  tokenSource: "cloud", model: "glm-5.3-flash"
+});
+assert.equal(realRow.inputTokens, 19_431, "云端报了真实 token 就不能再按字节估");
+assert.equal(realRow.outputTokens, 3);
+assert.equal(realRow.tokenSource, "cloud");
+assert.equal(realRow.model, "glm-5.3-flash", "模型名要记下来，积分单价按模型不同");
+const realTotal = summarizeUsage(await realLedger.read());
+assert.equal(realTotal.realCount, 1, "汇总要能数出多少份是真实用量");
+assert.ok(formatUsageSummary(realTotal).includes("真实用量"), "汇总文本要标出真实用量");
+
+/* ---------- ④ 台账读不到时不能炸 ---------- */
 const empty = createUsageLedger({ filePath: join(dir, "not-yet.jsonl") });
 const emptyRows = await empty.read();
 assert.deepEqual(emptyRows, [], "台账还没生成时应该返回空数组，而不是抛错");
 
-/* ---------- ④ 真的接到业务里了吗 ---------- */
+/* ---------- ⑤ 真的接到业务里了吗 ---------- */
 const agentSrc = readFileSync(join(ROOT, "workbuddy-agent.js"), "utf8");
 assert.ok(agentSrc.includes('from "./usage-ledger.js"'), "agent 要引入台账");
 assert.ok(agentSrc.includes("usageLedger.record("), "agent 要真的写台账");
@@ -85,6 +101,20 @@ assert.ok(agentSrc.includes("kind: \"compose\""), "分章生成要记账");
 assert.ok(agentSrc.includes("record.usage = { calls: 0"), "一次生成要重新计数，不能串着上一单");
 assert.ok(agentSrc.includes("tappedEmit"), "输出字数要在 emit 里掐，ACP 不返回正文");
 assert.ok(agentSrc.includes("usageLedger,") || agentSrc.includes("usageLedger }"), "台账要能对外取用");
+assert.ok(agentSrc.includes('type === "usage_update"'), "要接云端的 usage_update 才拿得到真实 token");
+assert.ok(agentSrc.includes("pickAcpUsage(result?.usage)"), "runTurn 要把真实用量并入计数");
+assert.ok(agentSrc.includes('usage.tokenSource = "cloud"'), "用了真实用量要打标记，便于区分估算");
+
+// pickAcpUsage 的容错
+const { pickAcpUsage } = await import("../workbuddy-agent.js");
+assert.equal(pickAcpUsage(null), null, "没有 usage 时要返回 null，交给估算兜底");
+assert.equal(pickAcpUsage({}), null, "usage 里没有 token 字段也要返回 null");
+const picked = pickAcpUsage({ inputTokens: 19431, outputTokens: 3, cachedReadTokens: 0, model: "glm-5.3-flash" });
+assert.deepEqual(
+  { i: picked.inputTokens, o: picked.outputTokens, m: picked.model },
+  { i: 19431, o: 3, m: "glm-5.3-flash" }
+);
+assert.equal(pickAcpUsage({ inputTokens: "abc" }), null, "脏数据不能被当成 0 记一笔");
 
 if (failures.length) {
   console.error("用量台账自检未通过：");

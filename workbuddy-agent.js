@@ -272,6 +272,29 @@ class AcpConnection {
       this.activeTurn?.emit({ type: "status", text: label });
     } else if (type === "plan") {
       this.activeTurn?.emit({ type: "status", text: "专家正在形成诊断步骤…" });
+    } else if (type === "usage_update") {
+      // 云端每轮会报一次真实用量（inputTokens/outputTokens/cachedReadTokens/model），
+      // 这是唯一拿得到的准确口径——没有计费接口，但 token 是积分折算的依据。
+      // 一轮里可能来多条（内部多次请求），所以累加而不是覆盖。
+      const turn = this.activeTurn;
+      if (turn) {
+        const prev = turn.usage || { inputTokens: 0, outputTokens: 0, cachedReadTokens: 0, requests: 0 };
+        turn.usage = {
+          model: update.model || prev.model || "",
+          inputTokens: prev.inputTokens + (Number(update.inputTokens) || 0),
+          outputTokens: prev.outputTokens + (Number(update.outputTokens) || 0),
+          cachedReadTokens: prev.cachedReadTokens + (Number(update.cachedReadTokens) || 0),
+          requests: prev.requests + 1
+        };
+      }
+      turn?.trace?.event("acp.usage", "success", {
+        model: update.model || "",
+        inputTokens: Number(update.inputTokens) || 0,
+        outputTokens: Number(update.outputTokens) || 0,
+        cachedReadTokens: Number(update.cachedReadTokens) || 0,
+        costAmount: update.cost?.amount ?? null,
+        costCurrency: update.cost?.currency || ""
+      });
     }
   }
 
@@ -457,6 +480,7 @@ class AcpConnection {
       textChunks: 0,
       sources: new Set(),
       updateTypes: new Set(),
+      usage: null,
       authRequired: false,
       authDetails: null,
       trace
@@ -500,7 +524,7 @@ class AcpConnection {
         textSources: [...turn.sources],
         updateTypes: [...turn.updateTypes].slice(0, 12)
       });
-      return { stopReason: result.stopReason || "end_turn" };
+      return { stopReason: result.stopReason || "end_turn", usage: turn.usage || null };
     } finally {
       if (this.activeTurn === turn) this.activeTurn = null;
     }
@@ -616,6 +640,28 @@ function buildMarketMockReply(prompt, turn, context, options = {}) {
     "下一步会按「先校验证据、再给结论」的顺序更新底稿：先把新增信息落到对应章节，再重算关键指标，",
     "最后把仍未闭合的信息缺口单列成待办，避免用推测填满结论。"
   ].join("");
+}
+
+/**
+ * 从云端 usage 里提取可记账的 token 数。拿不到就返回 null，交给估算兜底。
+ * 实测一条 usage_update 长这样（2026-11-30）：
+ * { inputTokens: 19431, outputTokens: 3, cachedReadTokens: 0, model: "glm-5.3-flash",
+ *   cost: { amount: 0, currency: "USD" }, size: 200000 }
+ * cost 恒为 0，说明积分不在这里折算，只能拿 token 自己算。
+ */
+export function pickAcpUsage(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const num = value => (Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : 0);
+  const inputTokens = num(raw.inputTokens);
+  const outputTokens = num(raw.outputTokens);
+  if (!inputTokens && !outputTokens) return null;
+  return {
+    inputTokens,
+    outputTokens,
+    cachedReadTokens: num(raw.cachedReadTokens),
+    requests: num(raw.requests) || 1,
+    model: typeof raw.model === "string" ? raw.model : ""
+  };
 }
 
 export function createWealthAgentService({
@@ -1041,6 +1087,12 @@ export function createWealthAgentService({
       inputBytes: usage.inputBytes || 0,
       outputChars: usage.outputChars || 0,
       durationMs: usage.durationMs || 0,
+      // 云端报过用量就写真实值，否则留空由台账估算
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      cachedReadTokens: usage.cachedReadTokens,
+      tokenSource: usage.tokenSource === "cloud" ? "cloud" : "estimate",
+      model: usage.model || "",
       outputText: extra.outputText || "",
       chapters: extra.chapters || 0,
       batches: extra.batches || 0,
@@ -1163,6 +1215,15 @@ export function createWealthAgentService({
       usage.calls += 1;
       usage.inputBytes += promptBytes;
       usage.outputChars += outputChars;
+      // 云端有报用量就用真实 token，报不出来才靠字节/字数估算
+      const real = pickAcpUsage(result?.usage);
+      if (real) {
+        usage.inputTokens = (usage.inputTokens || 0) + real.inputTokens;
+        usage.outputTokens = (usage.outputTokens || 0) + real.outputTokens;
+        usage.cachedReadTokens = (usage.cachedReadTokens || 0) + real.cachedReadTokens;
+        usage.model = real.model || usage.model || "";
+        usage.tokenSource = "cloud";
+      }
       return result;
     } finally {
       usage.durationMs += Date.now() - turnStartedAt;

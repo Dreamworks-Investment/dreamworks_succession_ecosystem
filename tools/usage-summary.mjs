@@ -25,8 +25,8 @@ const KIND = { compose: "分章", chat: "对话" };
 
 console.log(`台账：${ledger.filePath}`);
 console.log("");
-console.log("时间                 类型  模式  调用  输入token  输出token   耗时   结果");
-console.log("-".repeat(78));
+console.log("时间                 类型  模式  调用  输入token  输出token   耗时   来源  结果");
+console.log("-".repeat(86));
 for (const row of rows) {
   const time = new Date(row.ts).toLocaleString("zh-CN", { hour12: false });
   const minutes = Math.round(((row.durationMs || 0) / 60000) * 10) / 10;
@@ -39,12 +39,14 @@ for (const row of rows) {
       pad((row.inputTokens || 0).toLocaleString("zh-CN"), 10),
       pad((row.outputTokens || 0).toLocaleString("zh-CN"), 10),
       pad(`${minutes}分`, 6),
+      pad(row.tokenSource === "cloud" ? "真实" : "估算", 4),
       row.ok === false ? `失败 ${row.error || ""}`.trim() : "成功"
     ].join(" ")
   );
 }
-console.log("-".repeat(78));
+console.log("-".repeat(86));
 console.log(`合计（最近 ${rows.length} 条）：${formatUsageSummary(summarizeUsage(rows))}`);
 console.log("");
-console.log("说明：token 是按「发了多少字节 / 写回多少字」估算的，误差约 ±20%，");
-console.log("      用来判断量级和趋势；准确扣减以 WorkBuddy 后台的用量页为准。");
+console.log("说明：「真实」= 云端 usage_update 直接返回的 token；");
+console.log("      「估算」= 按发出字节 / 写回字数折算，误差约 ±20%；");
+console.log("      积分金额以 WorkBuddy 后台的用量页为准（官方未开放计费接口）。");
