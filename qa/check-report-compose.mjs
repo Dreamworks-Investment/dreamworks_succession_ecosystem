@@ -200,7 +200,7 @@ assert(frontSrc.includes("composedInspection"), "体检结果要留在前端状�
 const versionMatch = htmlSrc.match(/js\/market-agent\.js\?v=(\d+)/);
 assert(versionMatch, "index.html 里找不到 market-agent.js 的版本号");
 if (versionMatch) {
-  assert(Number(versionMatch[1]) >= 18, `前端脚本改了必须升版本号，当前 v=${versionMatch[1]}`);
+  assert(Number(versionMatch[1]) >= 19, `前端脚本改了必须升版本号，当前 v=${versionMatch[1]}`);
 }
 
 /* ---------------- 分章进度条（用户明确要求：不能让人以为卡死） ---------------- */
@@ -231,6 +231,45 @@ assert(frontSrc.includes("progress.batch(event.index, event.total, event.text)")
 assert(frontSrc.includes("progress.finish("), "完成时要收尾");
 assert(frontSrc.includes("progress.fail("), "失败时要把进度条标红");
 assert(frontSrc.includes("composeProgress().reset()"), "回到选择页或新会话要清掉旧进度");
+
+/* ---------------- 简版也要有进度条（用户明确要求：简版跑也要有进度） ---------------- */
+
+assert(
+  frontSrc.includes("async function streamPrompt(prompt, displayText, options = {})"),
+  "streamPrompt 要接受进度选项，简版才能复用同一条进度条"
+);
+assert(
+  frontSrc.includes("const progress = options.progress ? composeProgress() : null;"),
+  "简版只有显式要求时才显示进度条（聊天追问不该弹进度）"
+);
+assert(
+  /if \(progress\) progress\.addChars\(event\.text\.length\)/.test(frontSrc),
+  "简版流式输出时字数要实时累加"
+);
+assert(
+  /if \(progress\) progress\.finish\(/.test(frontSrc),
+  "简版结束时要把进度条置为完成态"
+);
+assert(
+  /if \(progress\) progress\.fail\(/.test(frontSrc),
+  "简版失败时要把进度条标红"
+);
+assert(
+  frontSrc.includes("streamingLabel"),
+  "简版收到第一个字要切换成「正在输出正文」，否则标签一直停在准备阶段"
+);
+assert(
+  frontSrc.includes("简版一次性生成"),
+  "简版的时长提示要写清楚（1–2 分钟），不能照抄详细版的 6–12 分钟"
+);
+assert(
+  /progress: true/.test(frontSrc),
+  "runGeneration 的简版分支必须真的打开进度条"
+);
+assert(
+  frontSrc.includes("bar.style.removeProperty('width')"),
+  "不确定态不能写内联 width，否则 is-indeterminate 的 38% 被压成空条"
+);
 
 const cssVersion = htmlSrc.match(/value-agent-websdk\.css\?v=(\d+)/);
 assert(cssVersion, "index.html 里找不到样式版本号");

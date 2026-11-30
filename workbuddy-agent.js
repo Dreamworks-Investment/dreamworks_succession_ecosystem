@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createDiagnosticStore } from "./wealth-agent-diagnostics.js";
 import { createMarketFileChannel } from "./market-file-channel.js";
 import { buildReportSpec, resolveReportMode } from "./report-spec.js";
+import { createUsageLedger } from "./usage-ledger.js";
 import {
   buildOutlineInstruction,
   buildBatchInstruction,
@@ -620,7 +621,9 @@ function buildMarketMockReply(prompt, turn, context, options = {}) {
 export function createWealthAgentService({
   env = process.env,
   fetchImpl = globalThis.fetch,
-  diagnostics = createDiagnosticStore()
+  diagnostics = createDiagnosticStore(),
+  // 用量台账：官方没有计费接口，只能自己记「打了几次云端、发了多少字节、写回多少字」。
+  usageLedger = createUsageLedger({ filePath: env && env.MARKET_USAGE_LEDGER })
 } = {}) {
   const workbuddyApiKey = env.WORKBUDDY_API_KEY || "";
   const codebuddyApiKey = env.CODEBUDDY_API_KEY || "";
@@ -1019,6 +1022,33 @@ export function createWealthAgentService({
     }
   }
 
+  /**
+   * 把 record.usage 里攒的计数写进台账。台账只记事实（调用次数、输入字节、
+   * 输出字数、耗时）加上据此估算的 token，用来回答「这份报告大概扣了多少」。
+   */
+  async function ledgerWrite(record, extra = {}) {
+    if (!usageLedger || typeof usageLedger.record !== "function") return null;
+    const usage = record?.usage || {};
+    let mode = extra.mode || "";
+    if (!mode) {
+      try { mode = resolveReportMode(record?.context) || ""; } catch (error) { mode = ""; }
+    }
+    return usageLedger.record({
+      kind: extra.kind || "unknown",
+      mode,
+      ok: extra.ok !== false,
+      calls: usage.calls || 0,
+      inputBytes: usage.inputBytes || 0,
+      outputChars: usage.outputChars || 0,
+      durationMs: usage.durationMs || 0,
+      outputText: extra.outputText || "",
+      chapters: extra.chapters || 0,
+      batches: extra.batches || 0,
+      traceId: extra.trace?.traceId || "",
+      error: extra.error || ""
+    });
+  }
+
   async function prompt(publicId, text, emit, suppliedTrace) {
     const trace = suppliedTrace || diagnostics.start("wealth-agent.session.prompt", {
       ...diagnosticMetadata(),
@@ -1031,9 +1061,17 @@ export function createWealthAgentService({
       if (typeof text !== "string" || !text.trim()) {
         throw new WorkBuddyError("请输入要咨询的问题。", 400, "EMPTY_PROMPT");
       }
-      const result = await runTurn(record, text, emit, trace);
-      if (ownsTrace) trace.finish("success", { stopReason: result.stopReason || "end_turn" });
-      return result;
+      // 每轮对话单独记一行台账，方便对账「这次追问又花了多少」
+      record.usage = { calls: 0, inputBytes: 0, outputChars: 0, durationMs: 0 };
+      try {
+        const result = await runTurn(record, text, emit, trace);
+        if (ownsTrace) trace.finish("success", { stopReason: result.stopReason || "end_turn" });
+        await ledgerWrite(record, { kind: "chat", ok: true, trace });
+        return result;
+      } catch (error) {
+        await ledgerWrite(record, { kind: "chat", ok: false, error: error.message, trace });
+        throw error;
+      }
     } catch (error) {
       if (ownsTrace) trace.fail(error);
       throw error;
@@ -1092,19 +1130,43 @@ export function createWealthAgentService({
       withEnvelope
     });
     record.lastUsedAt = Date.now();
+    const turnStartedAt = Date.now();
+    const usage = record.usage || (record.usage = { calls: 0, inputBytes: 0, outputChars: 0, durationMs: 0 });
 
     if (record.mock) {
       record.turn += 1;
-      const chunks = buildMockReply(text, record.turn, config.mockProfile, record.context, options);
+      const reply = buildMockReply(text, record.turn, config.mockProfile, record.context, options);
+      const chunks = Array.isArray(reply) ? reply : [String(reply ?? "")];
       emit({ type: "status", text: `${config.agentName}正在分析…` });
+      let mockChars = 0;
       for (const chunk of chunks) {
         await new Promise(resolve => setTimeout(resolve, 12));
         emit({ type: "text", text: chunk });
+        mockChars += String(chunk).length;
       }
+      usage.calls += 1;
+      usage.inputBytes += promptBytes;
+      usage.outputChars += mockChars;
+      usage.durationMs += Date.now() - turnStartedAt;
       trace.event("mock.prompt.completed", "success", { turn: record.turn, textChunks: chunks.length });
       return { stopReason: "end_turn" };
     }
-    return record.acp.prompt(record.acpSessionId, outgoing, emit, trace);
+    // 数一下写回来多少字：ACP 只回 stopReason，正文是从 emit 的 text 事件里过的，
+    // 所以在这里顺手掐一次字数，用来估输出 token。
+    let outputChars = 0;
+    const tappedEmit = event => {
+      if (event && event.type === "text" && typeof event.text === "string") outputChars += event.text.length;
+      emit(event);
+    };
+    try {
+      const result = await record.acp.prompt(record.acpSessionId, outgoing, tappedEmit, trace);
+      usage.calls += 1;
+      usage.inputBytes += promptBytes;
+      usage.outputChars += outputChars;
+      return result;
+    } finally {
+      usage.durationMs += Date.now() - turnStartedAt;
+    }
   }
 
   /**
@@ -1118,12 +1180,16 @@ export function createWealthAgentService({
       publicSessionIdPresent: Boolean(publicId)
     });
     const ownsTrace = !suppliedTrace;
+    let activeRecord = null;
     try {
       const record = sessions.get(publicId);
       if (!record) throw new WorkBuddyError("专家会话已过期，请重新进入。", 404, "SESSION_NOT_FOUND");
       if (!record.mock && !record.acp) {
         throw new WorkBuddyError("会话尚未建立，无法分章生成。", 409, "SESSION_NOT_READY");
       }
+      activeRecord = record;
+      // 一次分章是一笔完整花费，计数从零开始，最后整体落一行台账
+      record.usage = { calls: 0, inputBytes: 0, outputChars: 0, durationMs: 0 };
 
       const mode = resolveReportMode(record.context) || String(options?.mode || "").toUpperCase();
       if (!mode) throw new WorkBuddyError("未指定报告模式，无法分章生成。", 400, "MODE_REQUIRED");
@@ -1204,6 +1270,14 @@ export function createWealthAgentService({
         issues: report.issues.length
       });
       if (ownsTrace) trace.finish("success", { chapters: report.stats.chapters, batches: batches.length });
+      await ledgerWrite(record, {
+        kind: "compose",
+        mode,
+        ok: true,
+        chapters: report.stats.chapters,
+        batches: batches.length,
+        trace
+      });
       return {
         mode,
         markdown,
@@ -1213,6 +1287,9 @@ export function createWealthAgentService({
         pages
       };
     } catch (error) {
+      if (activeRecord) {
+        await ledgerWrite(activeRecord, { kind: "compose", ok: false, error: error.message, trace });
+      }
       if (ownsTrace) trace.fail(error);
       throw error;
     }
@@ -1264,7 +1341,7 @@ export function createWealthAgentService({
   const cleanupTimer = setInterval(() => void cleanupExpired(), 5 * 60 * 1000);
   cleanupTimer.unref?.();
 
-  return { status, createSession, attachFiles, prompt, composeSession, closeSession, cleanupExpired, WorkBuddyError };
+  return { status, createSession, attachFiles, prompt, composeSession, closeSession, cleanupExpired, usageLedger, WorkBuddyError };
 }
 
 export { WorkBuddyError };

@@ -21,7 +21,10 @@ const agent = read("workbuddy-agent.js");
 const envExample = read(".env.example");
 const builder = read("tools/build-expert-assets.mjs");
 
-assert(html.includes("js/market-agent.js?v=13"), "修改文案后必须升级 market-agent.js 缓存版本");
+// 缓存版本只要存在且不低于引入文件通道时的版本即可——具体数字会随前端改动一直往上走，
+// 写死成某个具体值会让这条断言每改一次前端就烂一次。
+const clientVersion = html.match(/js\/market-agent\.js\?v=(\d+)/);
+assert(clientVersion && Number(clientVersion[1]) >= 13, "market-agent.js 必须带缓存版本号，且不低于文件通道引入时的 v=13");
 assert(client.includes("async function uploadAttachments"), "客户端必须实现真实附件上传");
 assert(client.includes("new FormData()"), "附件上传必须使用 multipart/form-data");
 assert(client.includes("form.append('sessionId'"), "上传请求必须携带会话标识");
@@ -34,7 +37,11 @@ assert(server.includes("agentService.attachFiles"), "上传后必须把清单挂
 assert(server.includes("fileChannel.deleteFiles"), "结束会话必须清理本地文件");
 assert(agent.includes("async function attachFiles"), "WorkBuddy 服务必须支持会话附件");
 assert(agent.includes("fileChannel.buildPromptEnvelope"), "真实 prompt 必须注入文件清单与内容");
-assert(agent.includes("record.mock\n        ? text.trim()"), "演示模式不得被文件注入污染");
+// mock 时直接用纯文本，不走附件注入；withEnvelope:false 也一样（分章第二批起不重发底稿）。
+assert(
+  /const envelope = \(record\.mock \|\| !withEnvelope\)\s*\n\s*\? text\.trim\(\)/.test(agent),
+  "演示模式（以及不重发底稿的批次）不得被文件注入污染"
+);
 for (const key of [
   "MARKET_AGENT_WORKSPACE_ROOT=",
   "MARKET_AGENT_MAX_UPLOAD_BYTES=",

@@ -9,3 +9,6 @@ node_modules/
 
 # 发布包产物
 dist/
+
+# 用量台账（运行期生成，不进版本库）
+data/

@@ -711,10 +711,17 @@
     }
   }
 
-  async function streamPrompt(prompt, displayText) {
+  async function streamPrompt(prompt, displayText, options = {}) {
     if (!state.sessionId || state.busy) return false;
     if (displayText) appendMessage('user', displayText);
     setBusy(true, '市场专员正在分析…');
+    const progress = options.progress ? composeProgress() : null;
+    if (progress) {
+      progress.start(
+        options.progressLabel || '正在改写正文…',
+        options.progressHint || '简版一次性生成，通常 1–2 分钟，请不要关闭页面。'
+      );
+    }
     const assistantContent = appendMessage('assistant', '');
     const running = createRunningIndicator(assistantContent);
     let receivedText = false;
@@ -744,15 +751,20 @@
           if (event.type === 'trace' && event.traceId) {
             promptTraceId = event.traceId;
           } else if (event.type === 'text' && typeof event.text === 'string') {
-            if (!receivedText) running.stop(); // 收到首个字就撤掉进度提示，换成正文
+            if (!receivedText) {
+              running.stop(); // 收到首个字就撤掉进度提示，换成正文
+              if (progress) progress.label(options.streamingLabel || '正在输出正文…');
+            }
             receivedText = true;
             assistantContent.textContent += event.text;
+            if (progress) progress.addChars(event.text.length);
             const box = get('market-agent-messages');
             if (box) box.scrollTop = box.scrollHeight;
           } else if (event.type === 'status' && event.text) {
             const status = get('market-agent-live-status');
             if (status) status.textContent = event.text;
             running.note(event.text);
+            if (progress) progress.label(event.text);
           } else if (event.type === 'error') {
             recordDiagnostic(event.diagnostic, event.traceId || promptTraceId);
             streamError = new Error(event.error?.message || '市场专员未完成作答。');
@@ -765,10 +777,12 @@
       running.stop();
       if (!receivedText) {
         assistantContent.textContent = '本轮没有收到可显示的文本，请重试。';
+        if (progress) progress.fail('没有收到正文');
       } else {
         // 成功的这一轮计入报告正文，供详细版 / 简版导出使用
         reportRounds.push(assistantContent.textContent);
         syncExportPanel();
+        if (progress) progress.finish(`正文已生成：约 ${assistantContent.textContent.length.toLocaleString('zh-CN')} 字`);
       }
       setBusy(false, receivedText ? '本轮完成 · 可导出报告' : '本轮完成');
       get('market-agent-input')?.focus();
@@ -777,6 +791,7 @@
       running.stop();
       assistantContent.textContent = error.message || '市场专员暂时不可用，请稍后重试。';
       setBusy(false, '连接出现问题');
+      if (progress) progress.fail(error.message || '生成中断');
       return false;
     }
   }
@@ -814,7 +829,13 @@
       if (!node) return;
       const pct = total > 0 ? Math.min(100, (done / total) * 100) : 0;
       const bar = barEl();
-      if (bar) bar.style.width = `${state === 'done' ? 100 : pct}%`;
+      if (bar) {
+        if (state === 'done') bar.style.width = '100%';
+        else if (total > 0) bar.style.width = `${pct}%`;
+        // 没拿到批次总数时（简版、或详细版还没探完章节）不写内联宽度，
+        // 交给 .is-indeterminate 的 38% + 滑动动画，否则内联 0 会把它压成空条。
+        else bar.style.removeProperty('width');
+      }
       const parts = [];
       if (startedAt) parts.push(`已用 ${elapsedText()}`);
       if (total) parts.push(`${Math.min(done, total)}/${total} 批`);
@@ -824,7 +845,7 @@
     }
 
     composeProgressInstance = {
-      start(text) {
+      start(text, hintText) {
         const node = el();
         if (!node) return;
         node.hidden = false;
@@ -835,7 +856,7 @@
         const label = labelEl();
         if (label) label.textContent = text || '正在准备…';
         const hint = hintEl();
-        if (hint) hint.textContent = DEFAULT_HINT;
+        if (hint) hint.textContent = hintText || DEFAULT_HINT;
         setMode('indeterminate');
         paint('running');
         if (timer) clearInterval(timer);
@@ -1072,7 +1093,13 @@
         const composed = await streamCompose(mode);
         ok = Boolean(composed);
       } else {
-        ok = await streamPrompt(prompt, `请按${mode.label}生成报告（.${format}）。`);
+        // 简版虽然只有一轮，也要给进度条：访客看不出云端在跑，只看到白屏就以为卡死。
+        ok = await streamPrompt(prompt, `请按${mode.label}生成报告（.${format}）。`, {
+          progress: true,
+          progressLabel: `正在按${mode.label}改写正文…`,
+          streamingLabel: '正在输出正文…',
+          progressHint: '简版一次性生成，通常 1–2 分钟，请不要关闭页面。'
+        });
       }
       if (!ok) {
         setGenerateFeedback('本轮没有收到可导出的正文，请重试或补充底稿。', true);
