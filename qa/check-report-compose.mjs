@@ -61,6 +61,10 @@ const messy = parseOutline(`好的，这是底稿的章节结构：
 eq(messy.chapters.length, 2, "带 Markdown 前缀和开场白时也要能解析");
 eq(messy.pages, 88, "「篇幅： 88 页」应解析出 88");
 
+// 真实模型这么写：「篇幅：约30页（正文按底稿目录页码至30页，…为章末附段，未计入章节）」
+const chatty = parseOutline("第一章：结论与狠值度摘要\n篇幅：约30页（正文按底稿目录页码至30页）");
+eq(chatty.pages, 30, "「篇幅：约30页」要能容忍「约」和后面的括注");
+
 const numbered = parseOutline(`一、项目背景
 二、产品与技术
 三、财务情况`);

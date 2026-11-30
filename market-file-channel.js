@@ -15,6 +15,7 @@ import { mkdir, readFile, rm, stat as statFile, writeFile } from "node:fs/promis
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, extname, join, resolve, sep } from "node:path";
+import { extractDocxText } from "./docx-text.js";
 
 const REPORT_EXTENSIONS = new Set([".pdf", ".doc", ".docx", ".txt", ".md", ".rtf", ".csv", ".xls", ".xlsx"]);
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]);
@@ -112,6 +113,9 @@ export function createMarketFileChannel({ env = process.env } = {}) {
     reportFiles: safeNumber(env.MARKET_AGENT_MAX_REPORT_FILES, 10),
     imageFiles: safeNumber(env.MARKET_AGENT_MAX_IMAGE_FILES, 3),
     textInjectBytes: safeNumber(env.WORKBUDDY_FILE_TEXT_BYTES, 160 * 1024),
+    // docx 提取出来的正文走这个上限：原文件 4.5MB 的研报提纯后约 65KB，
+    // 给到 1.2MB 足够容纳两三百页，又不会把整条提示词撑爆。
+    docxInjectBytes: safeNumber(env.MARKET_AGENT_MAX_DOCX_TEXT_BYTES, 1200 * 1024),
     base64InjectBytes: safeNumber(env.WORKBUDDY_FILE_BASE64_BYTES, 2 * 1024 * 1024)
   };
 
@@ -237,6 +241,7 @@ export function createMarketFileChannel({ env = process.env } = {}) {
     const files = manifest?.files || [];
     if (!files.length) return text;
     const textBytes = safeNumber(overrides.textInjectBytes, limits.textInjectBytes);
+    const docxBytes = safeNumber(overrides.docxInjectBytes, limits.docxInjectBytes);
     const base64Bytes = safeNumber(overrides.base64InjectBytes, limits.base64InjectBytes);
     const lines = [
       "【本次会话已上传文件】",
@@ -260,7 +265,26 @@ export function createMarketFileChannel({ env = process.env } = {}) {
       }
       const header = `--- FILE ${file.workspacePath} (${file.kind}) ---`;
       const footer = `--- END FILE ${file.workspacePath} ---`;
-      if (TEXT_EXTENSIONS.has(file.ext || extname(file.name).toLowerCase())) {
+      const ext = (file.ext || extname(file.name).toLowerCase()).toLowerCase();
+
+      // docx 一律先提正文。二进制内联有 2MB 阈值，而研报底稿动辄四五 MB，
+      // 直接走 base64 分支只会得到一句「文件过大未内联」，专家其实看不到内容。
+      if (ext === ".docx") {
+        try {
+          const extracted = extractDocxText(buffer, { maxBytes: docxBytes });
+          if (extracted.text) {
+            blocks.push(
+              `${header}\n来源：由 docx 自动提取的正文（原文件 ${file.size} 字节）\n\n${extracted.text}\n${footer}`
+            );
+            continue;
+          }
+        } catch (error) {
+          blocks.push(`${header}\n（docx 解析失败，改从工作区路径读取：${error.message}）\n${footer}`);
+          continue;
+        }
+      }
+
+      if (TEXT_EXTENSIONS.has(ext)) {
         const safe = buffer.length <= textBytes
           ? buffer.toString("utf8")
           : buffer.toString("utf8", 0, textBytes) + "\n\n[正文过长，已截断；完整文件请从工作区路径读取]";

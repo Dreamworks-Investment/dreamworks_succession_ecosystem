@@ -67,7 +67,8 @@ export function parseOutline(raw) {
     const trimmed = line.trim();
     if (!trimmed) continue;
 
-    const pageMatch = trimmed.match(/^篇幅[：:]\s*(\d+)/);
+    // 模型常写成「篇幅：约30页」或者后面还跟一段括注，宽容取第一个数字即可
+    const pageMatch = trimmed.match(/^篇幅[：:]?\s*[^\d]{0,8}?(\d+)/);
     if (pageMatch) {
       pages = Number(pageMatch[1]);
       continue;
