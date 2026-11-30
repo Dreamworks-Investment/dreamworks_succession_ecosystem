@@ -175,6 +175,7 @@
     if (launch) launch.hidden = true;
     if (coming) coming.hidden = true;
     if (consoleEl) consoleEl.hidden = true;
+    composeProgress().reset();
     /* 回到选择页等同于放弃当前这轮选择：清掉模块/版本的选中态与版本步骤，
        否则再次进入时会看到上次的高亮残留。 */
     state.pendingReportType = '';
@@ -683,6 +684,7 @@
       get('market-agent-launch').hidden = true;
       get('market-agent-console').hidden = false;
       get('market-agent-messages').textContent = '';
+      composeProgress().reset();
       reportRounds.length = 0;
       state.exportVersion = '';
       attachedFiles.length = 0;
@@ -779,6 +781,126 @@
     }
   }
 
+  // 分章进度的视图控制器。详细版要跑 6–12 分钟，光有一行状态文字访客会以为卡死，
+  // 所以这里给一条会自己走的进度条：秒级计时 + 批次数 + 已写字数。
+  let composeProgressInstance = null;
+  function composeProgress() {
+    if (composeProgressInstance) return composeProgressInstance;
+    const el = () => get('market-agent-progress');
+    const labelEl = () => get('market-agent-progress-label');
+    const metaEl = () => get('market-agent-progress-meta');
+    const barEl = () => get('market-agent-progress-bar');
+    const hintEl = () => get('market-agent-progress-hint');
+    const DEFAULT_HINT = '详细版要分章逐批改写，全程约 6–12 分钟，请不要关闭页面。';
+    let timer = null;
+    let startedAt = 0;
+    let chars = 0;
+    let total = 0;
+    let done = 0;
+
+    function elapsedText() {
+      const seconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    }
+    function setMode(mode) {
+      const node = el();
+      if (!node) return;
+      node.classList.toggle('is-indeterminate', mode === 'indeterminate');
+      node.classList.toggle('is-done', mode === 'done');
+      node.classList.toggle('is-error', mode === 'error');
+    }
+    function paint(state) {
+      const node = el();
+      if (!node) return;
+      const pct = total > 0 ? Math.min(100, (done / total) * 100) : 0;
+      const bar = barEl();
+      if (bar) bar.style.width = `${state === 'done' ? 100 : pct}%`;
+      const parts = [];
+      if (startedAt) parts.push(`已用 ${elapsedText()}`);
+      if (total) parts.push(`${Math.min(done, total)}/${total} 批`);
+      if (chars) parts.push(`已完成 ${chars.toLocaleString('zh-CN')} 字`);
+      const meta = metaEl();
+      if (meta) meta.textContent = parts.join(' · ');
+    }
+
+    composeProgressInstance = {
+      start(text) {
+        const node = el();
+        if (!node) return;
+        node.hidden = false;
+        startedAt = Date.now();
+        chars = 0;
+        total = 0;
+        done = 0;
+        const label = labelEl();
+        if (label) label.textContent = text || '正在准备…';
+        const hint = hintEl();
+        if (hint) hint.textContent = DEFAULT_HINT;
+        setMode('indeterminate');
+        paint('running');
+        if (timer) clearInterval(timer);
+        // 每秒重画一次，哪怕后端半天没动静，计时器也在走，用户就不会以为卡住
+        timer = setInterval(() => paint('running'), 1000);
+      },
+      label(text) {
+        const label = labelEl();
+        if (label && text) label.textContent = text;
+      },
+      plan(batchCount, chapterCount) {
+        total = Number(batchCount) || 0;
+        if (chapterCount) {
+          this.label(`底稿共 ${chapterCount} 章，分 ${total} 批改写`);
+        }
+        paint('running');
+      },
+      batch(index, batchTotal, text) {
+        total = Number(batchTotal) || total;
+        done = Math.max(0, (Number(index) || 1) - 1);
+        if (text) this.label(text);
+        setMode('running');
+        paint('running');
+      },
+      advance(index, batchTotal) {
+        total = Number(batchTotal) || total;
+        done = Number(index) || done;
+        setMode('running');
+        paint('running');
+      },
+      addChars(count) {
+        if (count > 0) {
+          chars += count;
+          paint('running');
+        }
+      },
+      finish(text) {
+        if (timer) { clearInterval(timer); timer = null; }
+        setMode('done');
+        this.label(text || '全部章节已完成');
+        const hint = hintEl();
+        if (hint) hint.textContent = '正文已就绪，可以直接导出 docx 或 PDF。';
+        paint('done');
+      },
+      fail(text) {
+        if (timer) { clearInterval(timer); timer = null; }
+        setMode('error');
+        this.label(text || '生成中断');
+        const hint = hintEl();
+        if (hint) hint.textContent = '已经写出来的章节仍保留在上面对话里，可以重试或改用简版。';
+      },
+      reset() {
+        if (timer) { clearInterval(timer); timer = null; }
+        const node = el();
+        if (node) node.hidden = true;
+        startedAt = 0;
+        chars = 0;
+        total = 0;
+        done = 0;
+        setMode('');
+      }
+    };
+    return composeProgressInstance;
+  }
+
   // 详细版走分章：服务端探章节→分批→逐批改写→合并，前端只显示进度。
   // 单轮生成写不完八九十页（云端单次调用 180 秒），所以详细版不再走 streamPrompt。
   async function streamCompose(mode) {
@@ -786,6 +908,8 @@
     setBusy(true, '正在读取底稿章节…');
     const assistantContent = appendMessage('assistant', '');
     const running = createRunningIndicator(assistantContent);
+    const progress = composeProgress();
+    progress.start('正在读取底稿章节结构…');
     let traceId = '';
     let streamError = null;
     let report = null;
@@ -816,6 +940,7 @@
           } else if (event.type === 'delta' && typeof event.text === 'string') {
             if (!received) { received = true; assistantContent.textContent = ''; running.stop(); }
             assistantContent.textContent += event.text;
+            progress.addChars(event.text.length);
             const box = get('market-agent-messages');
             if (box) box.scrollTop = box.scrollHeight;
           } else if (event.type === 'status' || event.type === 'stage') {
@@ -823,6 +948,13 @@
               const status = get('market-agent-live-status');
               if (status) status.textContent = event.text;
               running.note(event.text);
+            }
+            if (event.stage === 'plan') {
+              progress.plan(event.batchCount, event.chapterCount);
+            } else if (event.stage === 'batch') {
+              progress.batch(event.index, event.total, event.text);
+            } else if (event.stage === 'outline') {
+              progress.label('正在读取底稿章节结构…');
             }
             // 新一批开始前空一行，避免两章正文黏在一起
             if (event.stage === 'batch' && received && event.index > 1) {
@@ -833,6 +965,7 @@
             const status = get('market-agent-live-status');
             if (status) status.textContent = note;
             running.note(note);
+            progress.advance(event.index, event.total);
           } else if (event.type === 'report') {
             report = event;
           } else if (event.type === 'error') {
@@ -854,6 +987,7 @@
       }
       // 用合并后的正文覆盖显示区，保证屏上看到的就是导出的那一版
       assistantContent.textContent = `${report.markdown}\n\n——\n${summary.join('\n')}`;
+      progress.finish(`全部完成：${report.chapters.length} 章、约 ${stats.chars || report.markdown.length} 字`);
       reportRounds.length = 0;
       reportRounds.push(report.markdown);
       state.composedInspection = report.inspection || null;
@@ -863,6 +997,7 @@
       return report;
     } catch (error) {
       running.stop();
+      progress.fail(error.message || '分章生成失败');
       if (!received) assistantContent.textContent = error.message || '分章生成失败，请重试。';
       else appendMessage('error', error.message || '分章生成失败，请重试。');
       setBusy(false, '生成中断');

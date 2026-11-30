@@ -200,7 +200,42 @@ assert(frontSrc.includes("composedInspection"), "体检结果要留在前端状�
 const versionMatch = htmlSrc.match(/js\/market-agent\.js\?v=(\d+)/);
 assert(versionMatch, "index.html 里找不到 market-agent.js 的版本号");
 if (versionMatch) {
-  assert(Number(versionMatch[1]) >= 17, `前端脚本改了必须升版本号，当前 v=${versionMatch[1]}`);
+  assert(Number(versionMatch[1]) >= 18, `前端脚本改了必须升版本号，当前 v=${versionMatch[1]}`);
+}
+
+/* ---------------- 分章进度条（用户明确要求：不能让人以为卡死） ---------------- */
+
+const cssSrc = readFileSync(path.join(ROOT, "css/value-agent-websdk.css"), "utf8");
+
+for (const id of [
+  "market-agent-progress",
+  "market-agent-progress-label",
+  "market-agent-progress-meta",
+  "market-agent-progress-bar",
+  "market-agent-progress-hint"
+]) {
+  assert(htmlSrc.includes(`id="${id}"`), `页面必须有进度条元素 #${id}`);
+}
+assert(/id="market-agent-progress"[^>]*hidden/.test(htmlSrc) || /hidden[^>]*id="market-agent-progress"/.test(htmlSrc), "进度条默认收起，未生成时不该出现");
+
+assert(cssSrc.includes(".market-progress"), "进度条必须有样式");
+assert(cssSrc.includes("is-indeterminate"), "读取章节阶段要有不确定态动画");
+assert(cssSrc.includes("is-done") && cssSrc.includes("is-error"), "完成态与失败态要有区分");
+assert(cssSrc.includes("marketProgressSlide"), "不确定态要有滑动动画，否则看起来是静止的");
+
+assert(frontSrc.includes("function composeProgress()"), "前端必须有进度条控制器");
+assert(frontSrc.includes("setInterval(() => paint('running'), 1000)"), "必须每秒刷新计时，否则中途没输出就像卡死");
+assert(frontSrc.includes("progress.addChars(event.text.length)"), "流式输出时字数要实时累加");
+assert(frontSrc.includes("progress.plan(event.batchCount, event.chapterCount)"), "分好批要能显示总批数");
+assert(frontSrc.includes("progress.batch(event.index, event.total, event.text)"), "开始新一批要推进进度条");
+assert(frontSrc.includes("progress.finish("), "完成时要收尾");
+assert(frontSrc.includes("progress.fail("), "失败时要把进度条标红");
+assert(frontSrc.includes("composeProgress().reset()"), "回到选择页或新会话要清掉旧进度");
+
+const cssVersion = htmlSrc.match(/value-agent-websdk\.css\?v=(\d+)/);
+assert(cssVersion, "index.html 里找不到样式版本号");
+if (cssVersion) {
+  assert(Number(cssVersion[1]) >= 13, `样式改了必须升版本号，当前 v=${cssVersion[1]}`);
 }
 
 if (failures.length) {

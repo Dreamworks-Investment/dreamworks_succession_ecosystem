@@ -14,7 +14,7 @@
 <link href="css/strategy-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/strategy-auth.css?v=1" rel="stylesheet"/>
 <link href="css/value-investment-intro.css?v=2" rel="stylesheet"/>
-<link href="css/value-agent-websdk.css?v=12" rel="stylesheet"/>
+<link href="css/value-agent-websdk.css?v=13" rel="stylesheet"/>
 <link href="css/service-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/wealth-diagnosis.css?v=2" rel="stylesheet"/>
 <link href="css/wealth-agent.css?v=2" rel="stylesheet"/>
@@ -2268,6 +2268,14 @@
 <span class="wealth-agent-live-status" id="market-agent-live-status">准备连接</span>
 </header>
 <div aria-live="polite" aria-relevant="additions text" class="wealth-agent-messages" id="market-agent-messages"></div>
+<div aria-live="polite" class="market-progress" hidden id="market-agent-progress">
+<div class="market-progress-row">
+<span class="market-progress-label" id="market-agent-progress-label">正在准备…</span>
+<span class="market-progress-meta" id="market-agent-progress-meta"></span>
+</div>
+<div class="market-progress-track"><div class="market-progress-bar" id="market-agent-progress-bar"></div></div>
+<p class="market-progress-hint" id="market-agent-progress-hint">详细版要分章逐批改写，全程约 6–12 分钟，请不要关闭页面。</p>
+</div>
 <section aria-labelledby="market-agent-export-title" class="market-agent-export" hidden id="market-agent-export">
 <div class="market-agent-export-head">
 <p class="market-agent-export-kicker">REPORT DELIVERY</p>
@@ -3332,7 +3340,7 @@
 <!-- STRATEGY_AGENT_PROTECTED_END -->
 <script type="module" src="js/value-agent-websdk.js?v=1"></script>
 <script src="js/report-export.js?v=1"></script>
-<script src="js/market-agent.js?v=17"></script>
+<script src="js/market-agent.js?v=18"></script>
 <script type="module" src="js/service-agent-websdk.js?v=2"></script>
 <script src="js/academy-assessment.js"></script>
 <script src="js/final-business-pages.js?v=6"></script>

@@ -653,3 +653,54 @@
 @media (prefers-reduced-motion: reduce) {
   .value-agent-enter { transition: none; }
 }
+
+/* 分章生成进度条。
+   详细版要跑 6–12 分钟，没有可见进度访客一定以为卡死。
+   放在消息滚动区之下，始终可见、不会被滚走。 */
+.market-progress {
+  margin: 0 24px 20px;
+  padding: 14px 18px;
+  border: 1px solid #e2eaf2;
+  border-radius: 12px;
+  background: #f7fafc;
+}
+.market-progress[hidden] { display: none; }
+.market-progress-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 9px;
+}
+.market-progress-label { color: #0a2946; font-size: .84rem; font-weight: 600; }
+.market-progress-meta { color: #64798c; font-size: .76rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.market-progress-track { height: 6px; border-radius: 999px; background: #e3eaf1; overflow: hidden; }
+.market-progress-bar {
+  width: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0d2b48, #b08d2f);
+  transition: width .4s ease;
+}
+.market-progress.is-indeterminate .market-progress-bar {
+  width: 38%;
+  animation: marketProgressSlide 1.5s ease-in-out infinite;
+}
+.market-progress.is-done .market-progress-bar { background: linear-gradient(90deg, #0d2b48, #1f7a4d); }
+.market-progress.is-error .market-progress-bar { background: #b23b2e; }
+.market-progress-hint { margin: 9px 0 0; color: #7b8d9e; font-size: .74rem; line-height: 1.5; }
+.market-progress.is-done .market-progress-hint { color: #1f7a4d; }
+.market-progress.is-error .market-progress-hint { color: #b23b2e; }
+
+@keyframes marketProgressSlide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(300%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .market-progress.is-indeterminate .market-progress-bar { animation: none; width: 100%; }
+  .market-progress-bar { transition: none; }
+}
+@media (max-width: 768px) {
+  .market-progress { margin-inline: 16px; padding: 12px 14px; }
+  .market-progress-row { flex-direction: column; gap: 4px; }
+}
