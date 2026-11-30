@@ -152,6 +152,52 @@ assert(prompt.includes("ABCDEFG，营收 12.3 亿元"), "文本底稿正文必�
 assert(prompt.includes("编码：base64"), "小体积图片必须以 base64 注入");
 assert(prompt.includes("不要要求用户重新上传这些文件"), "必须明确禁止让访客重传");
 
+/* ---------------- 底稿注入上限：235KB 的真实深度研报必须整份进来 ---------------- */
+
+// 老上限是 160KB，按 UTF-8 算只装得下五万多个汉字；一份 235KB 的深度研报底稿
+// （约 11 万字）会被砍掉三分之二，而且只在提示词末尾留一句话——访客完全看不见，
+// 报告还会照常按框架写完，等于拿半份底稿交了一份像样的报告。
+assert(
+  channel.limits.textInjectBytes >= 1024 * 1024,
+  `txt/md 注入上限默认不得低于 1MB，实际 ${channel.limits.textInjectBytes} 字节`
+);
+
+const bigDraft =
+  "# 东劲新能源：确定性狠值深度报告\n\n" +
+  Array.from({ length: 9000 }, (_, index) => `第${index + 1}段：储能行业景气度与主体证据的逐项对照，单位化口径下收入乘以倍数。`).join("\n\n");
+const bigBytes = Buffer.byteLength(bigDraft);
+assert(bigBytes > 240 * 1024, `构造的底稿要够大才有意义，实际 ${bigBytes} 字节`);
+const bigSession = randomUUID();
+const bigBoundary = `mgc-qa-big-${bigSession.slice(0, 8)}`;
+const bigBody = Buffer.concat([
+  multipartFile(bigBoundary, "files", "东劲新能源_确定性狠值深度报告.md", "text/markdown", bigDraft),
+  Buffer.from(`--${bigBoundary}--\r\n`)
+]);
+await channel.saveFiles(
+  bigSession,
+  channel.parseMultipartBuffer(bigBody, bigBoundary).map(part => ({ ...part, kind: "report" }))
+);
+const bigPrompt = await channel.buildPromptEnvelope(
+  "请按非上市详细版转换",
+  channel.publicManifest(await channel.readManifest(bigSession))
+);
+assert(!bigPrompt.includes("超出单次注入上限"), "默认上限下 240KB 底稿不应被截断");
+assert(
+  bigPrompt.includes(bigDraft.trimEnd().slice(-120)),
+  "底稿最后一段必须真的进到提示词里，不能只注入开头"
+);
+assert(Buffer.byteLength(bigPrompt) < 4 * 1024 * 1024, "注入后的提示词仍在市场专员 4MB 总上限内");
+
+// 确实超限时：要说清截了多少、不要补写缺失章节，并且不能把汉字劈成 �。
+const clippedPrompt = await channel.buildPromptEnvelope(
+  "请按非上市详细版转换",
+  channel.publicManifest(await channel.readManifest(bigSession)),
+  { textInjectBytes: 20000 }
+);
+assert(clippedPrompt.includes("超出单次注入上限"), "超限时必须留下截断说明，不能静默");
+assert(clippedPrompt.includes("不要推测或补写未出现的段落"), "截断说明必须禁止模型补写未见内容");
+assert(!clippedPrompt.includes("\uFFFD"), "按字节截断不得把汉字劈成替换字符");
+
 // 演示模式仍保持对话干净，不应把 base64 展示给用户。
 const chunks = [];
 await service.prompt(session.sessionId, "请开始", event => chunks.push(event));

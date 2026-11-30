@@ -112,7 +112,12 @@ export function createMarketFileChannel({ env = process.env } = {}) {
     fileBytes: safeNumber(env.MARKET_AGENT_MAX_FILE_BYTES, 12 * 1024 * 1024),
     reportFiles: safeNumber(env.MARKET_AGENT_MAX_REPORT_FILES, 10),
     imageFiles: safeNumber(env.MARKET_AGENT_MAX_IMAGE_FILES, 3),
-    textInjectBytes: safeNumber(env.WORKBUDDY_FILE_TEXT_BYTES, 160 * 1024),
+    // txt/md 注入上限。原来给 160KB，看着够用，实际按 UTF-8 算中文只装得下
+    // 五万来字：一份 235KB 的深度研报底稿（约 11 万字）会被截掉三分之二，
+    // 而且只在提示词末尾留一句话，模型不会说、用户也看不见，等于悄悄换了底稿。
+    // 统一抬到 1MB（中文约 35 万字），与 docx 的 1.2MB 一个量级；
+    // 上限仍受 WORKBUDDY_MAX_PROMPT_BYTES（市场专员 4MB）兜底。
+    textInjectBytes: safeNumber(env.WORKBUDDY_FILE_TEXT_BYTES, 1024 * 1024),
     // docx 提取出来的正文走这个上限：原文件 4.5MB 的研报提纯后约 65KB，
     // 给到 1.2MB 足够容纳两三百页，又不会把整条提示词撑爆。
     docxInjectBytes: safeNumber(env.MARKET_AGENT_MAX_DOCX_TEXT_BYTES, 1200 * 1024),
@@ -285,10 +290,18 @@ export function createMarketFileChannel({ env = process.env } = {}) {
       }
 
       if (TEXT_EXTENSIONS.has(ext)) {
-        const safe = buffer.length <= textBytes
-          ? buffer.toString("utf8")
-          : buffer.toString("utf8", 0, textBytes) + "\n\n[正文过长，已截断；完整文件请从工作区路径读取]";
-        blocks.push(`${header}\n${safe}\n${footer}`);
+        if (buffer.length <= textBytes) {
+          blocks.push(`${header}\n${buffer.toString("utf8")}\n${footer}`);
+        } else {
+          // 按字节切会把最后一个汉字劈成两半，末尾留一串 �，退掉再拼提示。
+          const head = buffer.subarray(0, textBytes).toString("utf8").replace(/\uFFFD+$/, "");
+          blocks.push(
+            `${header}\n${head}\n\n` +
+              `[底稿正文超出单次注入上限：文件共 ${file.size} 字节，本次只注入前 ${Buffer.byteLength(head)} 字节，后面还有内容没有进来。` +
+              `请只依据上面已给出的部分作答，不要推测或补写未出现的段落；` +
+              `确实需要后续章节的地方，在正文中写明“该部分未随底稿提供”。]\n${footer}`
+          );
+        }
       } else if (buffer.length <= base64Bytes) {
         blocks.push(`${header}\n编码：base64\n${buffer.toString("base64")}\n${footer}`);
       } else {

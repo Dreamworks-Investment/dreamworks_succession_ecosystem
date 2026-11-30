@@ -18,9 +18,16 @@ function assert(condition, message) {
 }
 
 assert(pyramidCss.includes('grid-template-columns: 126px minmax(0, 1fr)') && pyramidCss.includes('gap: 30px'), 'Pyramid preview must reserve a separate year column and visible gap');
-assert((html.match(/class="cube-face cube-(front|back|right|left|top|bottom)"/g) || []).length === 6, 'Strategy model must contain all six cube faces');
+// 立方体是 SVG 等轴测画法，一个立方体只能看见三个面（左/右/顶），另外三个被自身挡住。
+// 老断言按 CSS 3D 的六面写，改成实心三面 + 三轴，才对应现在这版标记。
+assert((html.match(/class="cube-face-solid cube-face-(front|back|right|left|top|bottom)"/g) || []).length === 3, 'Strategy model must draw three visible cube faces');
+['left', 'right', 'top'].forEach(face => {
+  assert(html.includes(`class="cube-face-solid cube-face-${face}"`), `Strategy cube must draw the visible ${face} face`);
+});
 assert((html.match(/class="cube-axis-line cube-axis-line-[rgs]"/g) || []).length === 3, 'Strategy cube must expose three connected R/G/S axes');
-assert(strategyCss.includes('transform-style:preserve-3d'), 'Strategy cube must be rendered as one shared 3D object');
+// 现在是一个 <svg> 里画同一只立方体（三个面 + 三条轴线共用一个坐标系），
+// 老的 transform-style:preserve-3d 是 CSS 3D 版本的写法，已经不存在了。
+assert(html.includes('class="strategy-cube-axis-lines"') && html.includes('class="strategy-cube-solid"'), 'Strategy cube must be drawn as one shared SVG object');
 
 ['original-14.png', 'original-16.png', 'original-13.png'].forEach(asset => {
   assert(html.includes(`data-charity-artifact-src="assets/home/roadshow-original/${asset}"`), `${asset} must be used by the charity image dashboard`);
