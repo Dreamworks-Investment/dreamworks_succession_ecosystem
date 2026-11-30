@@ -61,6 +61,7 @@
       <h1>转换记录</h1>
     </div>
     <div class="toolbar" id="toolbar" hidden>
+      <button type="button" class="ghost" id="export">导出全部</button>
       <button type="button" class="ghost" id="refresh">刷新</button>
       <button type="button" class="ghost" id="logout">退出</button>
     </div>
@@ -324,6 +325,10 @@
       });
 
       document.getElementById('refresh').addEventListener('click', function () { load(false); });
+      // 记录存在实例磁盘上，重新发布可能换实例；发布前点这个留一份存档
+      document.getElementById('export').addEventListener('click', function () {
+        window.open(API + '/export', '_blank', 'noopener');
+      });
       document.getElementById('logout').addEventListener('click', function () {
         fetch(API + '/logout', { method: 'POST' })
           .catch(function () {})

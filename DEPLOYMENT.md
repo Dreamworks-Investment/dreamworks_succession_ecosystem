@@ -89,6 +89,20 @@ WorkBuddy Runtime 凭据（`WORKBUDDY_CLIENT_ID`、`WORKBUDDY_CLIENT_SECRET`、`
 
 部署检查：无痕窗口打开 `#market-agent`，未登录时应只看到认证封面；用市场专员账号登录后刷新，认证封面移除、会话面板出现，`GET /api/market-agent/status` 返回配置状态，`GET /api/strategy-auth/status` 不含任何凭据。
 
+- `MARKET_WORKBUDDY_MODEL_ID`（可选）：钉住市场专员用的模型，默认 `deepseek-v4.1-flash`。不设置也生效；云端默认的 `auto` 会按任务自选模型，研报改写会出现口径漂移，所以默认钉死。可填的值见 ACP `session/new` 返回的模型清单（如 `glm-5.3-flash`、`deepseek-v4-pro`）。
+
+## 转换记录（管理者查看）
+
+市场专员每成功生成一份报告，服务端会落一份正文 + 一行索引到实例磁盘的 `data/report-archive/`。访客侧看不到（访客只在自己浏览器里存最近几条，24 小时自清）；管理者通过独立口令查看：
+
+- `MARKET_ADMIN_PASSWORD`：管理口令，**至少 8 位**；需要多个人/多个口令时用 `|` 分隔（如 `aaa11111|bbb22222`），短于 8 位的会被忽略。未配置时该页面显示"未配置"，记录不可查看——不会静默放开。
+- 不要复用 `MARKET_AGENT_PASSWORD`：市场专员账号是共享给所有访客的，用它守记录等于让甲客户看到乙客户的报告。
+- 访问入口：`GET /admin/report-records`（页面本身不含数据）。
+- 接口：`GET /api/market-admin/records`、`GET /api/market-admin/records/:id`、`DELETE /api/market-admin/records/:id`、`GET /api/market-admin/export`，全部要口令（口令换过之后旧登录立即失效；登录 10 次/15 分钟限流）。
+- 记录**不自动清理**，需要在页面上逐条删；没有批量删除或清空。
+
+**重要：记录存在实例本地磁盘**。火山引擎重新发布通常会给一个新实例，`data/` 不会跟着走——换实例后旧记录就没了。发布前先在页面上点「导出全部」下载一份存档；要真正长期留存，应改存对象存储/数据库（当前未实现）。`data/` 既不进发布包也不进 Git。
+
 ## 企业线上参访子应用
 
 `office-tour/` 已作为主站的独立子应用挂载在 `/office-tour/`，主导航中的“企业参访”会进入该地址。必须使用带结尾斜杠的 URL；服务端会将 `/office-tour` 永久重定向到 `/office-tour/`，确保相对资源路径正确。

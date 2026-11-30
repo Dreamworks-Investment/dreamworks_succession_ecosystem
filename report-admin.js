@@ -178,6 +178,48 @@ export function createReportAdminApi({
       return true;
     }
 
+    /**
+     * 导出全部记录成一个 .md 文件。
+     * 为什么需要它：记录存在实例磁盘上，火山引擎重新发布通常会换一个新实例，
+     * 旧记录不会跟着走。发布前点一次导出，就有一份可读的存档。
+     */
+    if (pathname === "/api/market-admin/export" && req.method === "GET") {
+      if (!guard(req, res)) return true;
+      const entries = await archive.list();
+      const limit = 300;
+      const picked = entries.slice(0, limit);
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+      const parts = [
+        `# 梦工场 · 市场专员转换记录（导出 ${new Date().toLocaleString("zh-CN")}）`,
+        "",
+        `共 ${entries.length} 条，本次导出 ${picked.length} 条${entries.length > picked.length ? `（只导出最近 ${limit} 条）` : ""}。`,
+        ""
+      ];
+      for (const entry of picked) {
+        const record = await archive.read(entry.id).catch(() => null);
+        parts.push(
+          "---",
+          "",
+          `## ${entry.company || "未命名底稿"} · ${entry.modeLabel || entry.mode || ""}`,
+          "",
+          `${new Date(entry.ts).toLocaleString("zh-CN")} · 约 ${entry.chars} 字 · ${entry.tables} 张表 · 耗时 ${Math.round((entry.durationMs || 0) / 1000)} 秒`,
+          "",
+          record?.markdown || "（正文已不在）",
+          ""
+        );
+      }
+      const body = Buffer.from(parts.join("\n"), "utf8");
+      res.writeHead(200, {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Content-Length": body.length,
+        "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(`转换记录-${stamp}.md`)}`,
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff"
+      });
+      res.end(body);
+      return true;
+    }
+
     const recordMatch = pathname.match(/^\/api\/market-admin\/records\/([a-z0-9-]{1,32})$/i);
     if (recordMatch && req.method === "GET") {
       if (!guard(req, res)) return true;

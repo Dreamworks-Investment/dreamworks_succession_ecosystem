@@ -106,6 +106,7 @@ assert(page.includes('不会自动清'), '要明确告诉管理员记录不会�
 assert(page.includes('data-remove'), '每条记录要有删除入口');
 assert(page.includes('window.confirm('), '删除前必须二次确认，误触不能直接删');
 assert(page.includes("method: 'DELETE'"), '删除必须走 DELETE 接口');
+assert(page.includes("API + '/export'"), '页面要有导出入口（重新发布会换实例，发布前得留档）');
 assert(!/清空全部|批量删除/.test(page), '页面不提供清空/批量删除');
 
 /* ---------- 4. 归档真实行为 ---------- */
@@ -194,7 +195,17 @@ function makeResponse() {
     statusCode: 0,
     payload: null,
     headers: {},
-    setHeader(key, value) { this.headers[key.toLowerCase()] = value; }
+    chunks: [],
+    writableEnded: false,
+    setHeader(key, value) { this.headers[key.toLowerCase()] = value; },
+    // 导出接口直接写原始响应（附件下载），这里也要能接住
+    writeHead(status) { this.statusCode = status; },
+    write(chunk) { this.chunks.push(String(chunk)); },
+    end(chunk) {
+      if (chunk) this.chunks.push(String(chunk));
+      this.writableEnded = true;
+      if (this.payload === null) this.payload = this.chunks.join('');
+    }
   };
   return res;
 }
@@ -274,6 +285,16 @@ const configuredEnv = { MARKET_ADMIN_PASSWORD: 'admin-pass-2026' };
   const missing = makeResponse();
   await api(makeRequest({ cookie }), missing, '/api/market-admin/records/1700000000000-deadbeef');
   assert.equal(missing.statusCode, 404, '不存在的记录 404，别回空对象让人以为还有');
+
+  // 导出：发布前留档用，必须带口令
+  const exportAnon = makeResponse();
+  await api(makeRequest(), exportAnon, '/api/market-admin/export');
+  assert.equal(exportAnon.statusCode, 401, '没登录不许导出');
+
+  const exportOk = makeResponse();
+  await api(makeRequest({ cookie }), exportOk, '/api/market-admin/export');
+  assert.equal(exportOk.statusCode, 200, '带口令可以导出');
+  assert(exportOk.payload && exportOk.payload.includes('一句话'), '导出的文件里要真的带正文');
 
   // 手动删除：必须带口令，删不掉要如实说
   const deleteAnon = makeResponse();
