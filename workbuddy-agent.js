@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createDiagnosticStore } from "./wealth-agent-diagnostics.js";
 import { createMarketFileChannel } from "./market-file-channel.js";
+import { buildReportSpec } from "./report-spec.js";
 
 const DEFAULT_AGENT_ID = "agent_01M1AB3GRFAR44G0ED9RQ51WY9";
 const DEFAULT_AGENT_NAME = "身家诊断专家";
@@ -590,6 +591,8 @@ export function createWealthAgentService({
     // 本地演示时的模拟回复口径：wealth = 身家诊断，market = 市场专员
     mockProfile: (env.WORKBUDDY_MOCK_PROFILE || "wealth").trim().toLowerCase(),
     acpMode: env.WORKBUDDY_ACP_MODE || "default",
+    // 专家规则注入开关：默认开；设成 off 则完全不注入（真专家发布后用它关掉）。
+    reportSpecEnabled: String(env.MARKET_REPORT_SPEC || "").trim().toLowerCase() !== "off",
     runtimeTimeoutMs: safeNumber(env.WORKBUDDY_RUNTIME_TIMEOUT_MS, 50_000),
     rpcTimeoutMs: safeNumber(env.WORKBUDDY_RPC_TIMEOUT_MS, 60_000),
     noTextGraceMs: safeNumber(env.WORKBUDDY_NO_TEXT_GRACE_MS, 1_200),
@@ -977,13 +980,29 @@ export function createWealthAgentService({
         throw new WorkBuddyError("请输入要咨询的问题。", 400, "EMPTY_PROMPT");
       }
       // 演示模式保持对话干净；真实专家必须收到 workspace 清单与文件内容。
-      const outgoing = record.mock
+      const envelope = record.mock
         ? text.trim()
         : await fileChannel.buildPromptEnvelope(text.trim(), {
           sessionId: publicId,
           workspace: "/workspace",
           files: record.files || []
         });
+      // 专家规则注入：云端智能体拿不到本地专家包的 skills，由服务端把规则原文
+      // 拼在提示词最前面。每个会话只拼一次，后续轮次靠 ACP 会话历史带着走。
+      // 等真专家发布上线后，把 MARKET_REPORT_SPEC 设成 off 即可关掉。
+      let outgoing = envelope;
+      let specMeta = null;
+      if (!record.mock && !record.specInjected && config.reportSpecEnabled) {
+        try {
+          specMeta = buildReportSpec(record.context);
+        } catch (error) {
+          specMeta = { mode: "", text: "", bytes: 0, error: error.message };
+        }
+        if (specMeta?.text) {
+          outgoing = `${specMeta.text}\n\n---\n\n${envelope}`;
+          record.specInjected = true;
+        }
+      }
       const promptBytes = byteLength(outgoing);
       if (promptBytes > config.maxPromptBytes) {
         throw new WorkBuddyError("本次输入与附件内容过大，请精简问题或分批上传底稿。", 413, "PROMPT_TOO_LARGE", {
@@ -995,7 +1014,10 @@ export function createWealthAgentService({
         byteLength: promptBytes,
         fileCount: (record.files || []).length,
         mock: Boolean(record.mock),
-        runtimeIdPresent: Boolean(record.runtimeId)
+        runtimeIdPresent: Boolean(record.runtimeId),
+        reportSpecMode: specMeta?.mode || "",
+        reportSpecBytes: specMeta?.bytes || 0,
+        reportSpecError: specMeta?.error || ""
       });
       record.lastUsedAt = Date.now();
       let result;
