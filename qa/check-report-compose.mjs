@@ -1,0 +1,207 @@
+/**
+ * 分章生成的纯逻辑自检。跑法：node qa/check-report-compose.mjs
+ * 不连网、不读磁盘，只验算分章、合并、体检三件事。
+ */
+
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  toChineseNumber,
+  fromChineseNumber,
+  parseOutline,
+  planBatches,
+  buildBatchInstruction,
+  assembleReport,
+  inspectReport
+} from "../report-compose.js";
+
+const failures = [];
+function assert(condition, message) {
+  if (!condition) failures.push(message);
+}
+function eq(actual, expected, message) {
+  if (actual !== expected) failures.push(`${message}（期望 ${expected}，实际 ${actual}）`);
+}
+
+/* ---------------- 中文数字 ---------------- */
+
+eq(toChineseNumber(1), "一", "1 应转成「一」");
+eq(toChineseNumber(10), "十", "10 应转成「十」");
+eq(toChineseNumber(12), "十二", "12 应转成「十二」");
+eq(toChineseNumber(21), "二十一", "21 应转成「二十一」");
+eq(fromChineseNumber("第十二章"), 12, "「第十二章」应解析成 12");
+eq(fromChineseNumber("第三章"), 3, "「第三章」应解析成 3");
+eq(fromChineseNumber("第十章"), 10, "「第十章」应解析成 10");
+for (const n of [1, 5, 9, 10, 11, 16, 20, 23, 30, 99]) {
+  eq(fromChineseNumber(toChineseNumber(n)), n, `${n} 中英互转应可逆`);
+}
+
+/* ---------------- 目录解析 ---------------- */
+
+const outlineReply = `第一章：公司与赛道概览
+第二章：商业模式与收入结构
+第三章：股权结构与公司治理
+第四章：财务表现与成长质量
+第五章：竞争壁垒与关键风险
+第六章：证据缺口与尽调清单
+篇幅：96`;
+
+const parsed = parseOutline(outlineReply);
+eq(parsed.chapters.length, 6, "应解析出 6 个章节");
+eq(parsed.pages, 96, "应解析出总页数 96");
+eq(parsed.chapters[0].title, "公司与赛道概览", "第一章标题应完整保留");
+eq(parsed.chapters[5].title, "证据缺口与尽调清单", "最后一章标题应完整保留");
+
+const messy = parseOutline(`好的，这是底稿的章节结构：
+
+## 第一章：公司概览
+## 第二章：商业模式
+篇幅： 88 页`);
+eq(messy.chapters.length, 2, "带 Markdown 前缀和开场白时也要能解析");
+eq(messy.pages, 88, "「篇幅： 88 页」应解析出 88");
+
+const numbered = parseOutline(`一、项目背景
+二、产品与技术
+三、财务情况`);
+eq(numbered.chapters.length, 3, "用中文序号当一级章节时也要能识别");
+
+const empty = parseOutline("抱歉，我无法读取该文件。");
+eq(empty.chapters.length, 0, "读不出目录时应返回空数组而不是瞎猜");
+
+/* ---------------- 分批 ---------------- */
+
+const six = planBatches(parsed.chapters);
+eq(six.length, 6, "6 章应分成 6 批（一章一批最稳）");
+eq(six[0].chapters.length, 1, "每批只含一章");
+assert(six[0].label.includes("公司与赛道概览"), "批次标签要能看出写了什么");
+
+const fifteen = Array.from({ length: 15 }, (_, i) => ({ title: `章节${i + 1}`, order: i + 1 }));
+const grouped = planBatches(fifteen, { maxBatches: 8 });
+eq(grouped.length, 8, "15 章应压到 8 批上限");
+eq(grouped.reduce((sum, b) => sum + b.chapters.length, 0), 15, "分批不能漏章");
+eq(grouped[0].chapters.length, 2, "15/8 的余数应摊到前几批");
+let cursor = 0;
+for (const batch of grouped) {
+  eq(batch.chapters[0].order, cursor + 1, "分批必须保持底稿原顺序，不能乱");
+  cursor += batch.chapters.length;
+}
+
+eq(planBatches([]).length, 0, "空章节应返回空批次");
+
+/* ---------------- 每批指令 ---------------- */
+
+const first = buildBatchInstruction(six[0]);
+assert(first.includes("只写"), "指令必须限定本轮只写指定章节");
+assert(first.includes("公司与赛道概览"), "指令必须点名本章标题");
+assert(first.includes("不要写目录"), "指令必须禁止写目录");
+assert(!first.includes("上文已写过前面几章"), "第一批不该说自己前面有内容");
+
+const later = buildBatchInstruction(six[3]);
+assert(later.includes("上文已写过前面几章"), "非首批必须提醒不重复前面内容");
+assert(later.includes("详见第X章"), "跨章引用要收敛成一句话");
+
+const last = buildBatchInstruction(six[5]);
+assert(last.includes("不要写「全书结论」") === false, "最后一批应允许收束全文");
+
+/* ---------------- 合并 ---------------- */
+
+const merged = assembleReport([
+  "```markdown\n# 第一章：公司与赛道概览\n正文A\n```",
+  "好的，以下是第二章：\n# 第二章：商业模式与收入结构\n正文B",
+  "  \n# 第一章：公司与赛道概览\n重复的章标题应被去掉\n正文C\n"
+]);
+assert(!merged.includes("```"), "合并后不能残留代码块围栏");
+assert(!merged.includes("好的，以下是第三章"), "开场白应被去掉");
+eq((merged.match(/# 第一章：公司与赛道概览/g) || []).length, 1, "重复章标题只保留一次");
+assert(merged.includes("正文A") && merged.includes("正文B"), "合并不能丢正文");
+
+/* ---------------- 全文体检 ---------------- */
+
+const goodReport = `# 第一章：公司概览
+正文内容讲公司情况，篇幅足够长。${"补充说明。".repeat(900)}
+
+# 第二章：商业模式
+| 项目 | 金额 |
+| --- | --- |
+| 收入 | 待核 |
+${"论证过程。".repeat(900)}`;
+const goodCheck = inspectReport(goodReport, { mode: "C" });
+eq(goodCheck.stats.chapters, 2, "应数出 2 章");
+eq(goodCheck.stats.tables, 1, "应数出 1 张表");
+assert(goodCheck.ok, `合格正文不该报问题，实际：${goodCheck.issues.join("；")}`);
+
+const badReport = `# 第一章：公司概览
+建议买入并提高仓位，目标价 30 元。
+| 项目 | 金额 | 备注 |
+| --- | --- | --- |
+| 收入 | 同上 |  |
+${"灌水。".repeat(3000)}
+# 第一章：公司概览
+重复章节`;
+const badCheck = inspectReport(badReport, { mode: "C" });
+assert(!badCheck.ok, "有明显硬伤的正文必须报不通过");
+assert(badCheck.issues.some(i => i.includes("买入")), "应抓到买卖指令红线");
+assert(badCheck.issues.some(i => i.includes("同上")), "应抓到「同上」");
+assert(badCheck.issues.some(i => i.includes("空单元格")), "应抓到空单元格");
+assert(badCheck.issues.some(i => i.includes("重复")), "应抓到重复章标题");
+
+const shortCheck = inspectReport("# 第一章：开头\n就写了这么点", { mode: "C" });
+assert(!shortCheck.ok, "过短正文必须报不通过，防止中途截断被当成成功");
+
+const listedCheck = inspectReport(`${goodReport}\n建议买入。`, { mode: "A" });
+assert(listedCheck.stats.redlineHits === 0, "A 模式不该套非上市红线词表");
+
+/* ---------------- 接入点（服务端接口 + 前端调用） ---------------- */
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const serverSrc = readFileSync(path.join(ROOT, "server.js"), "utf8");
+const agentSrc = readFileSync(path.join(ROOT, "workbuddy-agent.js"), "utf8");
+const frontSrc = readFileSync(path.join(ROOT, "js/market-agent.js"), "utf8");
+const htmlSrc = readFileSync(path.join(ROOT, "index.html"), "utf8");
+
+assert(/session\/\(\[a-f0-9-\]\+\)\/compose\$/.test(serverSrc), "server.js 必须注册 /compose 路由");
+assert(serverSrc.includes("agentService.composeSession"), "路由必须调用 composeSession");
+assert(serverSrc.includes("`:compose`") || serverSrc.includes(":compose"), "分章接口必须有自己的限流桶");
+assert(serverSrc.includes('type: "report"'), "分章结果必须以 report 事件下发");
+assert(serverSrc.includes("10_000"), "分章要跑几分钟，心跳必须比普通 prompt 更密");
+
+assert(
+  agentSrc.includes("composeSession,"),
+  "createWealthAgentService 必须把 composeSession 暴露出去"
+);
+assert(agentSrc.includes("planBatches(chapters"), "composeSession 必须按章节分批");
+assert(agentSrc.includes("assembleReport(parts)"), "composeSession 必须合并各批正文");
+assert(agentSrc.includes("inspectReport(markdown"), "合并后必须做全文体检");
+assert(
+  agentSrc.includes("withEnvelope: batch.index === 0"),
+  "只有第一批重发底稿，后续批靠会话历史，避免重复灌几十 KB"
+);
+assert(agentSrc.includes("OUTLINE_UNPARSABLE"), "读不出章节时要有明确报错，不能静默出半篇");
+assert(agentSrc.includes("BATCH_EMPTY"), "某批没返回内容要中断，不能把缺陷当成品");
+
+assert(frontSrc.includes("async function streamCompose"), "前端必须有 streamCompose");
+assert(frontSrc.includes("/compose`"), "前端要真的调 /compose 接口");
+assert(
+  frontSrc.includes("const useCompose = mode.version === 'full'"),
+  "只有详细版走分章，简版保持一次性生成"
+);
+assert(
+  frontSrc.includes("reportRounds.push(report.markdown)"),
+  "必须用合并后的正文（而不是分批拼接的屏上文本）作为导出正文"
+);
+assert(frontSrc.includes("composedInspection"), "体检结果要留在前端状态里，供导出前提示");
+
+const versionMatch = htmlSrc.match(/js\/market-agent\.js\?v=(\d+)/);
+assert(versionMatch, "index.html 里找不到 market-agent.js 的版本号");
+if (versionMatch) {
+  assert(Number(versionMatch[1]) >= 17, `前端脚本改了必须升版本号，当前 v=${versionMatch[1]}`);
+}
+
+if (failures.length) {
+  console.error("分章逻辑自检未通过：");
+  for (const item of failures) console.error(`  ✗ ${item}`);
+  process.exit(1);
+}
+
+console.log(`PASS report-compose（6 章→6 批，15 章→${grouped.length} 批，合并不丢章、不重复）`);

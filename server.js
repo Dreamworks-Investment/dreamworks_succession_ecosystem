@@ -496,6 +496,58 @@ export async function handleWealthAgentApi(req, res, pathname, agentService, dia
       return true;
     }
 
+    // 分章生成：详细版一次写不完（单轮 180 秒），由服务端探章节→分批→逐批改写→合并。
+    // 代价是单次请求要跑好几轮云端调用，所以限流比普通 prompt 收紧一个数量级。
+    const composeMatch = pathname.match(new RegExp(`^${escapedPrefix}/session/([a-f0-9-]+)/compose$`, "i"));
+    if (composeMatch && req.method === "POST") {
+      if (typeof agentService.composeSession !== "function") {
+        sendJson(res, 404, { ok: false, error: { code: "API_NOT_FOUND", message: "接口不存在。" } });
+        return true;
+      }
+      assertWithinRateLimit(req, `${pathPrefix}:compose`, 6, 15 * 60 * 1000);
+      const body = await readJsonBody(req);
+      res.writeHead(200, {
+        "Content-Type": "application/x-ndjson; charset=utf-8",
+        "Cache-Control": "no-store, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+        "X-Content-Type-Options": "nosniff",
+        "X-Dreamworks-Trace-Id": trace.traceId
+      });
+      const emit = event => {
+        if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(event) + "\n");
+      };
+      emit({ type: "trace", traceId: trace.traceId });
+      emit({ type: "status", text: "请求已提交，开始分章改写…" });
+      // 分章要跑好几分钟，心跳间隔压到 10 秒，免得中间代理判定空闲断流。
+      const heartbeat = setInterval(() => emit({ type: "heartbeat" }), 10_000);
+      heartbeat.unref?.();
+      try {
+        const result = await agentService.composeSession(composeMatch[1], body, emit, trace);
+        const diagnostic = trace.finish("success", { chapters: result.chapters?.length || 0 });
+        emit({
+          type: "report",
+          mode: result.mode,
+          markdown: result.markdown,
+          inspection: result.inspection,
+          chapters: result.chapters,
+          batches: result.batches,
+          pages: result.pages,
+          traceId: trace.traceId,
+          diagnostic
+        });
+        emit({ type: "done", stopReason: "end_turn", traceId: trace.traceId });
+      } catch (error) {
+        const diagnostic = trace.fail(error);
+        const { payload } = publicError(error, trace);
+        emit({ type: "error", traceId: trace.traceId, error: payload.error, diagnostic });
+      } finally {
+        clearInterval(heartbeat);
+      }
+      res.end();
+      return true;
+    }
+
     const closeMatch = pathname.match(new RegExp(`^${escapedPrefix}/session/([a-f0-9-]+)/close$`, "i"));
     if (closeMatch && req.method === "POST") {
       await agentService.closeSession(closeMatch[1], trace);

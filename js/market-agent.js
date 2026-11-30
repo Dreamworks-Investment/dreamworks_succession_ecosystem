@@ -20,6 +20,8 @@
     pendingReportType: '',
     pendingReportVersion: '',
     pendingExportFormat: '',
+    // 分章生成后的全文体检结果（章数、表格数、红线命中、问题清单），导出前提示用
+    composedInspection: null,
     reportVersion: '',
     reportMode: ''
   };
@@ -178,6 +180,7 @@
     state.pendingReportType = '';
     state.pendingReportVersion = '';
     state.pendingExportFormat = '';
+    state.composedInspection = null;
     document.querySelectorAll('[data-market-report], [data-market-version]').forEach(button => {
       button.classList.remove('is-selected');
     });
@@ -776,6 +779,97 @@
     }
   }
 
+  // 详细版走分章：服务端探章节→分批→逐批改写→合并，前端只显示进度。
+  // 单轮生成写不完八九十页（云端单次调用 180 秒），所以详细版不再走 streamPrompt。
+  async function streamCompose(mode) {
+    if (!state.sessionId || state.busy) return null;
+    setBusy(true, '正在读取底稿章节…');
+    const assistantContent = appendMessage('assistant', '');
+    const running = createRunningIndicator(assistantContent);
+    let traceId = '';
+    let streamError = null;
+    let report = null;
+    let received = false;
+    try {
+      const response = await fetch(`${API}/session/${encodeURIComponent(state.sessionId)}/compose`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+        body: JSON.stringify({ mode: mode.code, maxBatches: 8 })
+      });
+      if (!response.ok) throw new Error('分章生成请求失败，请重试。');
+      if (!response.body) throw new Error('浏览器未收到流式响应。');
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          let event;
+          try { event = JSON.parse(line); } catch (error) { continue; }
+          if (event.type === 'trace' && event.traceId) {
+            traceId = event.traceId;
+          } else if (event.type === 'delta' && typeof event.text === 'string') {
+            if (!received) { received = true; assistantContent.textContent = ''; running.stop(); }
+            assistantContent.textContent += event.text;
+            const box = get('market-agent-messages');
+            if (box) box.scrollTop = box.scrollHeight;
+          } else if (event.type === 'status' || event.type === 'stage') {
+            if (event.text) {
+              const status = get('market-agent-live-status');
+              if (status) status.textContent = event.text;
+              running.note(event.text);
+            }
+            // 新一批开始前空一行，避免两章正文黏在一起
+            if (event.stage === 'batch' && received && event.index > 1) {
+              assistantContent.textContent += '\n\n';
+            }
+          } else if (event.type === 'batch') {
+            const note = `第 ${event.index}/${event.total} 批完成（${event.chars} 字）`;
+            const status = get('market-agent-live-status');
+            if (status) status.textContent = note;
+            running.note(note);
+          } else if (event.type === 'report') {
+            report = event;
+          } else if (event.type === 'error') {
+            recordDiagnostic(event.diagnostic, event.traceId || traceId);
+            streamError = new Error(event.error?.message || '分章生成未完成。');
+          } else if (event.type === 'done') {
+            recordDiagnostic(event.diagnostic, event.traceId || traceId);
+          }
+        }
+      }
+      if (streamError) throw streamError;
+      running.stop();
+      if (!report || !report.markdown) throw new Error('分章生成没有返回合并结果，请重试。');
+
+      const stats = report.inspection?.stats || {};
+      const summary = [`已合并 ${report.chapters.length} 章，正文约 ${stats.chars || report.markdown.length} 字、${stats.tables || 0} 张表。`];
+      if (report.inspection && report.inspection.ok === false) {
+        summary.push(`体检提示：${report.inspection.issues.join('；')}`);
+      }
+      // 用合并后的正文覆盖显示区，保证屏上看到的就是导出的那一版
+      assistantContent.textContent = `${report.markdown}\n\n——\n${summary.join('\n')}`;
+      reportRounds.length = 0;
+      reportRounds.push(report.markdown);
+      state.composedInspection = report.inspection || null;
+      syncExportPanel();
+      setBusy(false, '分章完成 · 可导出报告');
+      get('market-agent-input')?.focus();
+      return report;
+    } catch (error) {
+      running.stop();
+      if (!received) assistantContent.textContent = error.message || '分章生成失败，请重试。';
+      else appendMessage('error', error.message || '分章生成失败，请重试。');
+      setBusy(false, '生成中断');
+      return null;
+    }
+  }
+
   async function onSubmit(event) {
     event.preventDefault();
     const input = get('market-agent-input');
@@ -833,9 +927,18 @@
     syncExportPanel();
     // syncExportPanel 在无正文时会清空版本，这里重新锁定用户已选版本。
     state.exportVersion = mode.version;
+    // 详细版页数多，一次写不完，改走服务端分章；简版仍是一次性生成。
+    const useCompose = mode.version === 'full';
     try {
       await uploadAttachments();
-      const ok = await streamPrompt(prompt, `请按${mode.label}生成报告（.${format}）。`);
+      let ok = false;
+      if (useCompose) {
+        setGenerateFeedback(`正在按${mode.label}分章改写，详细版要分多轮完成，请先别关闭页面…`);
+        const composed = await streamCompose(mode);
+        ok = Boolean(composed);
+      } else {
+        ok = await streamPrompt(prompt, `请按${mode.label}生成报告（.${format}）。`);
+      }
       if (!ok) {
         setGenerateFeedback('本轮没有收到可导出的正文，请重试或补充底稿。', true);
         return;

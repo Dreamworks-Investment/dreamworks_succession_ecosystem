@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { createDiagnosticStore } from "./wealth-agent-diagnostics.js";
 import { createMarketFileChannel } from "./market-file-channel.js";
-import { buildReportSpec } from "./report-spec.js";
+import { buildReportSpec, resolveReportMode } from "./report-spec.js";
+import {
+  buildOutlineInstruction,
+  buildBatchInstruction,
+  parseOutline,
+  planBatches,
+  assembleReport,
+  inspectReport,
+  toChineseNumber
+} from "./report-compose.js";
 
 const DEFAULT_AGENT_ID = "agent_01M1AB3GRFAR44G0ED9RQ51WY9";
 const DEFAULT_AGENT_NAME = "身家诊断专家";
@@ -518,8 +527,39 @@ class AcpConnection {
   }
 }
 
-function buildMockReply(prompt, turn, profile, context) {
-  if (profile === "market") return buildMarketMockReply(prompt, turn, context);
+// 演示模式下的逐批占位正文。刻意做成「有章标题、有表格、有缺数据标记」的样子，
+// 好让合并与体检逻辑真的被跑到，而不是拿一条空字符串蒙混过去。
+function mockBatchBody(batch) {
+  const blocks = [];
+  for (const chapter of batch.chapters) {
+    const no = toChineseNumber(chapter.order);
+    blocks.push([
+      `# 第${no}章：${chapter.title}`,
+      "",
+      "## 一、本章要点",
+      "",
+      `本章围绕「${chapter.title}」展开。当前为本地演示内容，用于验证分章拼装与排版链路；接入真实专家后，由专家按模式口径改写。`,
+      "",
+      "深度分析：企业的经营质量不取决于单一指标，而在于收入结构、客户黏性与现金转换三者的匹配程度。",
+      "",
+      "## 二、关键数据",
+      "",
+      "| 项目 | 本期 | 上期 | 说明 |",
+      "| --- | --- | --- | --- |",
+      "| 营业收入 | 待核 | 待核 | 缺原始凭证 |",
+      "| 毛利率 | 暂无法测算 | 暂无法测算 | 待补充成本明细 |",
+      "",
+      "## 三、判读约定",
+      "",
+      "本表缺数据处统一标注为「待核」或「暂无法测算」，含义见报告说明页。",
+      ""
+    ].join("\n"));
+  }
+  return [blocks.join("\n")];
+}
+
+function buildMockReply(prompt, turn, profile, context, options = {}) {
+  if (profile === "market") return buildMarketMockReply(prompt, turn, context, options);
   if (turn === 1 || prompt.includes("诊断数据摘要")) {
     return [
       "已接收本次五步身家诊断摘要。我会把它作为顾问初筛材料，而不是重新让您填写一遍。\n\n",
@@ -535,7 +575,19 @@ function buildMockReply(prompt, turn, profile, context) {
 
 // 市场专员的演示回复：只讲市场研究口径，绝不混入身家诊断话术。
 // 本地演示时用来验证「提问 → 回答 → 导出报告」整条链路。
-function buildMarketMockReply(prompt, turn, context) {
+function buildMarketMockReply(prompt, turn, context, options = {}) {
+  // 分章生成的演示分支：目录探测回一份固定章节表，逐批改写回可读的占位正文，
+  // 用来在本地把「探章节 → 分批 → 合并 → 体检 → 排版出 docx」整条链跑通。
+  if (options.kind === "outline") {
+    return [
+      "第一章：公司与赛道概览\n第二章：商业模式与收入结构\n第三章：股权结构与公司治理\n",
+      "第四章：财务表现与成长质量\n第五章：竞争壁垒与关键风险\n第六章：证据缺口与尽调清单\n篇幅：96"
+    ];
+  }
+  if (options.kind === "batch" && options.batch) {
+    return mockBatchBody(options.batch);
+  }
+
   const reportType = context && context.reportType === "unlisted"
     ? "非上市公司报告润览"
     : "上市公司报告润览";
@@ -979,61 +1031,7 @@ export function createWealthAgentService({
       if (typeof text !== "string" || !text.trim()) {
         throw new WorkBuddyError("请输入要咨询的问题。", 400, "EMPTY_PROMPT");
       }
-      // 演示模式保持对话干净；真实专家必须收到 workspace 清单与文件内容。
-      const envelope = record.mock
-        ? text.trim()
-        : await fileChannel.buildPromptEnvelope(text.trim(), {
-          sessionId: publicId,
-          workspace: "/workspace",
-          files: record.files || []
-        });
-      // 专家规则注入：云端智能体拿不到本地专家包的 skills，由服务端把规则原文
-      // 拼在提示词最前面。每个会话只拼一次，后续轮次靠 ACP 会话历史带着走。
-      // 等真专家发布上线后，把 MARKET_REPORT_SPEC 设成 off 即可关掉。
-      let outgoing = envelope;
-      let specMeta = null;
-      if (!record.mock && !record.specInjected && config.reportSpecEnabled) {
-        try {
-          specMeta = buildReportSpec(record.context);
-        } catch (error) {
-          specMeta = { mode: "", text: "", bytes: 0, error: error.message };
-        }
-        if (specMeta?.text) {
-          outgoing = `${specMeta.text}\n\n---\n\n${envelope}`;
-          record.specInjected = true;
-        }
-      }
-      const promptBytes = byteLength(outgoing);
-      if (promptBytes > config.maxPromptBytes) {
-        throw new WorkBuddyError("本次输入与附件内容过大，请精简问题或分批上传底稿。", 413, "PROMPT_TOO_LARGE", {
-          byteLength: promptBytes,
-          limitBytes: config.maxPromptBytes
-        });
-      }
-      trace.event("prompt.validated", "success", {
-        byteLength: promptBytes,
-        fileCount: (record.files || []).length,
-        mock: Boolean(record.mock),
-        runtimeIdPresent: Boolean(record.runtimeId),
-        reportSpecMode: specMeta?.mode || "",
-        reportSpecBytes: specMeta?.bytes || 0,
-        reportSpecError: specMeta?.error || ""
-      });
-      record.lastUsedAt = Date.now();
-      let result;
-      if (record.mock) {
-        record.turn += 1;
-        const chunks = buildMockReply(text, record.turn, config.mockProfile, record.context);
-        emit({ type: "status", text: `${config.agentName}正在分析…` });
-        for (const chunk of chunks) {
-          await new Promise(resolve => setTimeout(resolve, 12));
-          emit({ type: "text", text: chunk });
-        }
-        trace.event("mock.prompt.completed", "success", { turn: record.turn, textChunks: chunks.length });
-        result = { stopReason: "end_turn" };
-      } else {
-        result = await record.acp.prompt(record.acpSessionId, outgoing, emit, trace);
-      }
+      const result = await runTurn(record, text, emit, trace);
       if (ownsTrace) trace.finish("success", { stopReason: result.stopReason || "end_turn" });
       return result;
     } catch (error) {
@@ -1041,6 +1039,185 @@ export function createWealthAgentService({
       throw error;
     }
   }
+
+  /**
+   * 一轮对话的完整执行：拼附件清单、注入规则、量体积、走 ACP 或 mock。
+   * options.withEnvelope === false 时不重发附件正文——分章的第二批以后用，
+   * 底稿已经在同一个 ACP 会话的历史里，重发几十 KB 只是白烧 token。
+   */
+  async function runTurn(record, text, emit, trace, options = {}) {
+    const withEnvelope = options.withEnvelope !== false;
+    // 演示模式保持对话干净；真实专家必须收到 workspace 清单与文件内容。
+    const envelope = (record.mock || !withEnvelope)
+      ? text.trim()
+      : await fileChannel.buildPromptEnvelope(text.trim(), {
+        sessionId: record.publicId,
+        workspace: "/workspace",
+        files: record.files || []
+      });
+
+    // 专家规则注入：云端智能体拿不到本地专家包的 skills，由服务端把规则原文
+    // 拼在提示词最前面。每个会话只拼一次，后续轮次靠 ACP 会话历史带着走。
+    // 等真专家发布上线后，把 MARKET_REPORT_SPEC 设成 off 即可关掉。
+    let outgoing = envelope;
+    let specMeta = null;
+    if (!record.mock && !record.specInjected && config.reportSpecEnabled) {
+      try {
+        specMeta = buildReportSpec(record.context);
+      } catch (error) {
+        specMeta = { mode: "", text: "", bytes: 0, error: error.message };
+      }
+      if (specMeta?.text) {
+        outgoing = `${specMeta.text}\n\n---\n\n${envelope}`;
+        record.specInjected = true;
+      }
+    }
+
+    const promptBytes = byteLength(outgoing);
+    if (promptBytes > config.maxPromptBytes) {
+      throw new WorkBuddyError("本次输入与附件内容过大，请精简问题或分批上传底稿。", 413, "PROMPT_TOO_LARGE", {
+        byteLength: promptBytes,
+        limitBytes: config.maxPromptBytes
+      });
+    }
+    trace.event("prompt.validated", "success", {
+      byteLength: promptBytes,
+      fileCount: (record.files || []).length,
+      mock: Boolean(record.mock),
+      runtimeIdPresent: Boolean(record.runtimeId),
+      reportSpecMode: specMeta?.mode || "",
+      reportSpecBytes: specMeta?.bytes || 0,
+      reportSpecError: specMeta?.error || "",
+      turnKind: options.kind || "chat",
+      withEnvelope
+    });
+    record.lastUsedAt = Date.now();
+
+    if (record.mock) {
+      record.turn += 1;
+      const chunks = buildMockReply(text, record.turn, config.mockProfile, record.context, options);
+      emit({ type: "status", text: `${config.agentName}正在分析…` });
+      for (const chunk of chunks) {
+        await new Promise(resolve => setTimeout(resolve, 12));
+        emit({ type: "text", text: chunk });
+      }
+      trace.event("mock.prompt.completed", "success", { turn: record.turn, textChunks: chunks.length });
+      return { stopReason: "end_turn" };
+    }
+    return record.acp.prompt(record.acpSessionId, outgoing, emit, trace);
+  }
+
+  /**
+   * 分章生成整篇报告。详细版八九十页写不进一次 180 秒的调用，所以：
+   * ① 先探底稿章节 → ② 按章节分批 → ③ 逐批改写（每批一次调用）→ ④ 合并 + 全文体检。
+   * 进度通过 emit 的 status 事件推给前端，正文按批下发。
+   */
+  async function composeSession(publicId, options, emit, suppliedTrace) {
+    const trace = suppliedTrace || diagnostics.start("wealth-agent.session.compose", {
+      ...diagnosticMetadata(),
+      publicSessionIdPresent: Boolean(publicId)
+    });
+    const ownsTrace = !suppliedTrace;
+    try {
+      const record = sessions.get(publicId);
+      if (!record) throw new WorkBuddyError("专家会话已过期，请重新进入。", 404, "SESSION_NOT_FOUND");
+      if (!record.mock && !record.acp) {
+        throw new WorkBuddyError("会话尚未建立，无法分章生成。", 409, "SESSION_NOT_READY");
+      }
+
+      const mode = resolveReportMode(record.context) || String(options?.mode || "").toUpperCase();
+      if (!mode) throw new WorkBuddyError("未指定报告模式，无法分章生成。", 400, "MODE_REQUIRED");
+
+      const collect = [];
+      /** 目录探测那轮只收不转（它是元数据，不是正文）；逐批改写那轮既收也转，前端边写边显示。 */
+      const makeSink = forwardText => event => {
+        if (event?.type === "text") {
+          collect.push(event.text);
+          if (forwardText) emit({ type: "delta", text: event.text });
+        } else {
+          emit(event);
+        }
+      };
+      const takeText = () => collect.splice(0, collect.length).join("");
+
+      // ① 探章节
+      emit({ type: "stage", stage: "outline", text: "正在读取底稿章节结构…" });
+      await runTurn(record, buildOutlineInstruction(), makeSink(false), trace, { kind: "outline" });
+      const outlineRaw = takeText();
+      const { chapters, pages } = parseOutline(outlineRaw);
+      trace.event("compose.outline", chapters.length ? "success" : "warning", {
+        chapterCount: chapters.length,
+        pages
+      });
+      if (!chapters.length) {
+        throw new WorkBuddyError(
+          "没能从底稿里读出章节结构。请确认上传的是带章节标题的研报底稿，或改用一次性生成。",
+          422,
+          "OUTLINE_UNPARSABLE",
+          { rawPreview: outlineRaw.slice(0, 400) }
+        );
+      }
+
+      // ② 分批
+      const batches = planBatches(chapters, { maxBatches: options?.maxBatches });
+      const pagesPerChapter = pages > 0 ? Math.max(1, Math.round(pages / chapters.length)) : 0;
+      emit({
+        type: "stage",
+        stage: "plan",
+        text: `底稿共 ${chapters.length} 章，分 ${batches.length} 批改写。`,
+        chapterCount: chapters.length,
+        batchCount: batches.length
+      });
+
+      // ③ 逐批改写
+      const parts = [];
+      for (const batch of batches) {
+        const label = `第 ${batch.index + 1}/${batch.total} 批：${batch.label}`;
+        emit({ type: "stage", stage: "batch", text: `正在改写${label}`, index: batch.index + 1, total: batch.total });
+        collect.length = 0;
+        // 第一批带附件正文，之后靠会话历史，不重复灌底稿。
+        await runTurn(record, buildBatchInstruction(batch, { pagesPerChapter }), makeSink(true), trace, {
+          kind: "batch",
+          batch,
+          withEnvelope: batch.index === 0
+        });
+        const text = takeText();
+        if (!text.trim()) {
+          throw new WorkBuddyError(
+            `${label} 没有返回内容，分章生成中断。`,
+            502,
+            "BATCH_EMPTY",
+            { batch: batch.index + 1 }
+          );
+        }
+        parts.push(text);
+        emit({ type: "batch", index: batch.index + 1, total: batch.total, chars: text.length });
+      }
+
+      // ④ 合并 + 体检
+      const markdown = assembleReport(parts);
+      const report = inspectReport(markdown, { mode });
+      trace.event("compose.assembled", report.ok ? "success" : "warning", {
+        chars: report.stats.chars,
+        chapters: report.stats.chapters,
+        tables: report.stats.tables,
+        issues: report.issues.length
+      });
+      if (ownsTrace) trace.finish("success", { chapters: report.stats.chapters, batches: batches.length });
+      return {
+        mode,
+        markdown,
+        inspection: report,
+        chapters,
+        batches: batches.map(batch => ({ label: batch.label, count: batch.chapters.length })),
+        pages
+      };
+    } catch (error) {
+      if (ownsTrace) trace.fail(error);
+      throw error;
+    }
+  }
+
 
   async function closeSession(publicId, suppliedTrace) {
     const trace = suppliedTrace || diagnostics.start("wealth-agent.session.close", diagnosticMetadata());
@@ -1087,7 +1264,7 @@ export function createWealthAgentService({
   const cleanupTimer = setInterval(() => void cleanupExpired(), 5 * 60 * 1000);
   cleanupTimer.unref?.();
 
-  return { status, createSession, attachFiles, prompt, closeSession, cleanupExpired, WorkBuddyError };
+  return { status, createSession, attachFiles, prompt, composeSession, closeSession, cleanupExpired, WorkBuddyError };
 }
 
 export { WorkBuddyError };
