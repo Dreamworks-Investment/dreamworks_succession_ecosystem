@@ -11,7 +11,7 @@
  * 4. 以后拿到真实 Runtime 文件接口时，只需替换 saveFiles() 的落地实现。
  */
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rm, stat as statFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat as statFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, extname, join, resolve, sep } from "node:path";
@@ -302,6 +302,37 @@ export function createMarketFileChannel({ env = process.env } = {}) {
     return `${text}\n\n${lines.join("\n")}${injected}`;
   }
 
+  /**
+   * 兜底清理。正常路径上会话一关就删，但进程被强杀、机器重启时，上一轮的
+   * 会话目录没人删，会一直堆在临时区——底稿是客户机密，不能这么躺着。
+   * 启动时扫一遍，超过 maxAgeMs 的整目录删掉。
+   */
+  async function purgeStaleSessions(maxAgeMs = 12 * 60 * 60 * 1000) {
+    const base = join(root, "sessions");
+    let entries = [];
+    try {
+      entries = await readdir(base, { withFileTypes: true });
+    } catch (error) {
+      return 0;
+    }
+    const now = Date.now();
+    let removed = 0;
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const target = join(base, entry.name);
+      try {
+        const info = await statFile(target);
+        if (now - info.mtimeMs > maxAgeMs) {
+          await rm(target, { recursive: true, force: true });
+          removed += 1;
+        }
+      } catch (error) {
+        // 单个目录删不掉不影响其它目录，继续扫
+      }
+    }
+    return removed;
+  }
+
   return {
     root,
     limits,
@@ -312,6 +343,7 @@ export function createMarketFileChannel({ env = process.env } = {}) {
     publicManifest,
     saveFiles,
     deleteFiles,
+    purgeStaleSessions,
     buildPromptEnvelope
   };
 }

@@ -733,6 +733,14 @@ export function createDreamworksServer(options = {}) {
     }
   });
   const marketFileChannel = options.marketFileChannel || createMarketFileChannel({ env: process.env });
+  // 启动时清掉上次进程留下的会话目录：强杀或重启时没人走 close，底稿会一直躺着。
+  // 阈值取 2 小时而不是 0——万一以后一个机器跑多个实例共用临时目录，
+  // 不能把别人正在处理的那份删了。
+  void Promise.resolve(marketFileChannel.purgeStaleSessions?.(2 * 60 * 60 * 1000))
+    .then(count => {
+      if (count > 0) console.log(`[market] 启动清理：删除 ${count} 个过期会话目录（含上传底稿）`);
+    })
+    .catch(error => console.warn("[market] 启动清理失败：", error && error.message ? error.message : error));
   const reportApi = options.reportApi || createReportApi({
     fileChannel: marketFileChannel,
     sendJson,

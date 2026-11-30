@@ -1401,6 +1401,13 @@ export function createWealthAgentService({
       }
       sessions.delete(publicId);
       trace.event("session.lookup", "success", { found: true, mock: Boolean(record.mock) });
+      // 会话一关就把上传的底稿删掉。不同人访问同一个官网，底稿属于各自公司的机密，
+      // 不能指望访客点「结束会话」——超时、关页面、换设备这条路径上都得清干净。
+      try {
+        await fileChannel.deleteFiles(publicId);
+      } catch (error) {
+        trace.event("session.files.cleanup", "warning", { message: error.message });
+      }
       if (record.mock) {
         if (ownsTrace) trace.finish("success");
         return true;

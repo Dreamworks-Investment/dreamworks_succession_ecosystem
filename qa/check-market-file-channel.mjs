@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -160,8 +160,43 @@ assert(!mockText.includes("base64"), "演示回复不得把 base64 暴露到对�
 assert(mockText.includes("上市公司报告润览") || mockText.includes("非上市公司报告润览"));
 
 await service.closeSession(session.sessionId);
-await channel.deleteFiles(session.sessionId);
-assert.equal(existsSync(join(tempRoot, "sessions", session.sessionId)), false, "结束会话后临时文件必须清理");
+assert.equal(
+  existsSync(join(tempRoot, "sessions", session.sessionId)),
+  false,
+  "关会话必须连底稿一起删——不能指望访客点「结束会话」，超时/关页面也要清"
+);
+
+/* ---- 兜底清理：进程被强杀后留下的目录，启动时要能扫掉 ---- */
+assert(typeof channel.purgeStaleSessions === "function", "文件通道要提供 purgeStaleSessions");
+
+const staleId = "00000000-0000-4000-8000-000000000000";
+mkdirSync(join(tempRoot, "sessions", staleId, "inputs"), { recursive: true });
+writeFileSync(join(tempRoot, "sessions", staleId, "inputs", "旧底稿.docx"), "机密底稿");
+// 把目录时间改到 3 小时前，模拟上次进程留下的残留
+const staleDir = join(tempRoot, "sessions", staleId);
+const past = new Date(Date.now() - 3 * 60 * 60 * 1000);
+utimesSync(staleDir, past, past);
+const purgedCount = await channel.purgeStaleSessions(2 * 60 * 60 * 1000);
+assert(purgedCount >= 1, `超过阈值的目录要被清掉，实际删了 ${purgedCount} 个`);
+assert.equal(existsSync(staleDir), false, "残留底稿目录必须删除");
+
+// 新的目录不能误删——线上多实例共用临时目录时的保护
+const freshId = "11111111-1111-4111-8111-111111111111";
+mkdirSync(join(tempRoot, "sessions", freshId, "inputs"), { recursive: true });
+writeFileSync(join(tempRoot, "sessions", freshId, "inputs", "在跑.docx"), "正在处理");
+await channel.purgeStaleSessions(2 * 60 * 60 * 1000);
+assert.equal(existsSync(join(tempRoot, "sessions", freshId)), true, "没超时的目录不能被误删");
+
+const serverSource = readFileSync(new URL("../server.js", import.meta.url), "utf8");
+assert(
+  serverSource.includes("purgeStaleSessions?.(2 * 60 * 60 * 1000)"),
+  "服务启动时要真的调一次兜底清理"
+);
+assert(
+  readFileSync(new URL("../workbuddy-agent.js", import.meta.url), "utf8").includes("await fileChannel.deleteFiles(publicId)"),
+  "会话关闭路径要自己删底稿，而不是只靠 server 路由"
+);
+
 rmSync(tempRoot, { recursive: true, force: true });
 
 console.log("Market agent file channel checks passed.");
