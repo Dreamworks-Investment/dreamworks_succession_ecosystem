@@ -49,7 +49,17 @@ assert(client.includes('downloadDocxViaServer'), 'docx 导出必须先尝试服�
 assert(client.includes('`${API}/report/render`'), 'docx 导出必须调用 /report/render');
 assert(client.includes('api.downloadDocx(payload)'), '服务端不可用时必须保留浏览器端回退');
 assert(client.includes('请先填写标的公司名称'), '缺少公司名必须在前端拦截并提示');
-assert(/market-agent\.js\?v=(\d+)/.test(html) && Number(RegExp.$1) >= 14, 'market-agent.js 版本号必须升级（防旧缓存）');
-assert(/value-agent-websdk\.css\?v=(\d+)/.test(html) && Number(RegExp.$1) >= 9, 'css 版本号必须升级（防旧缓存）');
+assert(/market-agent\.js\?v=(\d+)/.test(html) && Number(RegExp.$1) >= 15, 'market-agent.js 版本号必须升级（防旧缓存）');
+assert(/value-agent-websdk\.css\?v=(\d+)/.test(html) && Number(RegExp.$1) >= 10, 'css 版本号必须升级（防旧缓存）');
+
+// 第一层：两个窗口。战略定位未完成时必须落在占位页，不得伪装成可用功能
+assert(html.includes('id="market-agent-hub"'), '进入市场专员必须先看到两个窗口的选择页');
+assert(html.includes('data-market-window="value"') && html.includes('确定性狠值报告'), '必须提供「确定性狠值报告」窗口');
+assert(html.includes('data-market-window="strategy"') && html.includes('战略定位报告'), '必须提供「战略定位报告」窗口');
+assert(html.includes('id="market-agent-strategy-coming"'), '战略定位必须有占位页，不能是死链接');
+const launchTag = html.match(/<section[^>]*id="market-agent-launch"[^>]*>/)?.[0] || '';
+assert(launchTag.includes('hidden'), '模块选择层默认收起，避免与选择页同时出现');
+assert(client.includes('function marketShowHub(') && client.includes('window.marketShowHub = marketShowHub'), '必须能返回选择页');
+assert(client.includes('marketShowHub({ scroll: false })'), '进入市场专员时默认落在选择页');
 
 console.log(`PASS report-api（冒烟输出 ${buf.length} 字节）`);

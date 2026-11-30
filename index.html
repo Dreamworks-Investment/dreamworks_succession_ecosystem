@@ -14,7 +14,7 @@
 <link href="css/strategy-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/strategy-auth.css?v=1" rel="stylesheet"/>
 <link href="css/value-investment-intro.css?v=2" rel="stylesheet"/>
-<link href="css/value-agent-websdk.css?v=9" rel="stylesheet"/>
+<link href="css/value-agent-websdk.css?v=10" rel="stylesheet"/>
 <link href="css/service-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/wealth-diagnosis.css?v=2" rel="stylesheet"/>
 <link href="css/wealth-agent.css?v=2" rel="stylesheet"/>
@@ -2200,7 +2200,32 @@
 <span aria-hidden="true">/</span>
 <strong>梦工场市场专员</strong>
 </nav>
-<section aria-labelledby="market-agent-launch-title" class="wealth-agent-launch market-agent-launch" id="market-agent-launch">
+<section aria-labelledby="market-agent-hub-title" class="market-hub" id="market-agent-hub">
+<p class="market-hub-kicker">RESEARCH DESK</p>
+<h4 id="market-agent-hub-title">选择要做的报告</h4>
+<p class="market-hub-desc">两个窗口各自独立：底稿进、成稿出，版式与口径按对应模块处理。</p>
+<div class="market-hub-grid">
+<button class="market-hub-card is-ready" data-market-window="value" type="button">
+<span class="market-hub-card-tag">已上线</span>
+<strong>确定性狠值报告</strong>
+<span class="market-hub-card-desc">上传底稿，按上市公司或非上市公司口径改写，直接出详细版或简版成稿。</span>
+<span class="market-hub-card-go">进入 →</span>
+</button>
+<button class="market-hub-card is-coming" data-market-window="strategy" type="button">
+<span class="market-hub-card-tag">准备中</span>
+<strong>战略定位报告</strong>
+<span class="market-hub-card-desc">从企业自身条件出发做定位推演，输出可落地的战略路径与取舍建议。</span>
+<span class="market-hub-card-go">查看进度 →</span>
+</button>
+</div>
+</section>
+<section aria-labelledby="market-agent-coming-title" class="market-coming" hidden id="market-agent-strategy-coming">
+<p class="market-hub-kicker">COMING SOON</p>
+<h4 id="market-agent-coming-title">战略定位报告 · 准备中</h4>
+<p class="market-coming-desc">这个窗口正按你的口径重做，完成后与「确定性狠值报告」并列入驻。下方可以先回到选择页。</p>
+<button class="market-coming-back" onclick="marketShowHub()" type="button">← 返回选择</button>
+</section>
+<section aria-labelledby="market-agent-launch-title" class="wealth-agent-launch market-agent-launch" hidden id="market-agent-launch">
 <div class="wealth-agent-launch-head">
 <div aria-hidden="true" class="wealth-agent-mark">市</div>
 <div>
@@ -3309,7 +3334,7 @@
 <!-- STRATEGY_AGENT_PROTECTED_END -->
 <script type="module" src="js/value-agent-websdk.js?v=1"></script>
 <script src="js/report-export.js?v=1"></script>
-<script src="js/market-agent.js?v=14"></script>
+<script src="js/market-agent.js?v=15"></script>
 <script type="module" src="js/service-agent-websdk.js?v=2"></script>
 <script src="js/academy-assessment.js"></script>
 <script src="js/final-business-pages.js?v=6"></script>

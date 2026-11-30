@@ -160,6 +160,42 @@
     window.location.reload();
   }
 
+  /* 第一层：两个窗口（确定性狠值报告 / 战略定位报告）。
+   * hub 与 launch 互斥显示——进市场专员先看到选择页，选了才进模块流程。
+   * 战略定位尚未重做，点了落在占位页，不做假功能。 */
+  function marketShowHub(options) {
+    options = options || {};
+    const hub = get('market-agent-hub');
+    const launch = get('market-agent-launch');
+    const coming = get('market-agent-strategy-coming');
+    const consoleEl = get('market-agent-console');
+    if (hub) hub.hidden = false;
+    if (launch) launch.hidden = true;
+    if (coming) coming.hidden = true;
+    if (consoleEl) consoleEl.hidden = true;
+    if (options.scroll !== false && hub) hub.scrollIntoView({ behavior: 'auto', block: 'start' });
+  }
+
+  function marketPickWindow(kind) {
+    const hub = get('market-agent-hub');
+    const launch = get('market-agent-launch');
+    const coming = get('market-agent-strategy-coming');
+    if (hub) hub.hidden = true;
+    if (kind === 'strategy') {
+      if (launch) launch.hidden = true;
+      if (coming) {
+        coming.hidden = false;
+        coming.scrollIntoView({ behavior: 'auto', block: 'start' });
+      }
+      return;
+    }
+    if (coming) coming.hidden = true;
+    if (launch) {
+      launch.hidden = false;
+      launch.scrollIntoView({ behavior: 'auto', block: 'start' });
+    }
+  }
+
   function marketOpenAgent(options) {
     options = options || {};
     ensureValuePage();
@@ -172,8 +208,8 @@
     document.title = authorized ? '梦工场市场专员 · 狠值投资' : '访问验证 · 梦工场市场专员';
     if (options.scroll !== false) window.scrollTo({ top: 0, behavior: 'auto' });
     if (authorized) {
+      marketShowHub({ scroll: false });
       void checkStatus();
-      window.setTimeout(() => get('market-agent-input')?.focus({ preventScroll: true }), 60);
     } else {
       window.setTimeout(() => get('market-agent-username')?.focus({ preventScroll: true }), 60);
     }
@@ -829,10 +865,8 @@
     if (versionStep) versionStep.hidden = true;
     setGenerateFeedback('请先选择报告模式并上传底稿。');
     syncGenerateState();
-    if (launch) {
-      launch.hidden = false;
-      launch.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    /* 「返回入口」现在回到第一层的两个窗口，而不是直接落在模块选择上。 */
+    marketShowHub();
   }
 
   async function endSession(silent) {
@@ -1038,6 +1072,9 @@
     bindFileUpload('market-agent-upload-images', 'market-agent-images-input', { kind: 'image', imagesOnly: true });
     syncSendState();
     bindExport();
+    document.querySelectorAll('[data-market-window]').forEach(button => {
+      button.addEventListener('click', () => marketPickWindow(button.dataset.marketWindow));
+    });
     document.querySelectorAll('[data-market-report]').forEach(button => {
       button.addEventListener('click', () => selectReportType(button.dataset.marketReport));
     });
@@ -1060,6 +1097,8 @@
 
   window.marketOpenAgent = marketOpenAgent;
   window.marketShowIntro = marketShowIntro;
+  window.marketShowHub = marketShowHub;
+  window.marketPickWindow = marketPickWindow;
   window.marketEnterFromEntry = marketEnterFromEntry;
 
   if (document.readyState === 'loading') {
