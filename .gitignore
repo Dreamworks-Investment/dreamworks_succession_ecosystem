@@ -5,6 +5,9 @@
 
 # 依赖与日志
 node_modules/
+!vendor/
+!vendor/node_modules/
+!vendor/node_modules/**
 *.log
 
 # 发布包产物
