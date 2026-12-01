@@ -473,7 +473,7 @@
   function syncGenerateState() {
     const ready = Boolean(
       state.configured && state.sessionId && state.reportType && state.reportVersion &&
-      hasReportFile() && !state.busy
+      hasReportFile() && hasCompany() && !state.busy
     );
     document.querySelectorAll('[data-generate-format]').forEach(button => {
       button.disabled = !ready;
@@ -483,6 +483,7 @@
       const mode = REPORT_MODES[`${state.reportType}-${state.reportVersion}`];
       if (!mode) summary.textContent = '请先在上方选择模块与版本。';
       else if (!hasReportFile()) summary.textContent = `已选择${mode.label}，请上传报告底稿后选择格式。`;
+      else if (!hasCompany()) summary.textContent = `已选择${mode.label}，请填写标的公司名称后再生成。`;
       else summary.textContent = `已选择${mode.label}与报告底稿，点击下方格式即可直接生成。`;
     }
   }
@@ -1359,6 +1360,30 @@
     const running = createRunningIndicator(assistantContent);
     const progress = composeProgress();
     progress.start('正在读取底稿章节结构…');
+
+    /* 边写边排版：正文不再以原始 Markdown（满是 | 竖线）倒在聊天框里，
+       而是实时渲染成排版好的文档样，写一段排一段，肉眼看到的就是成品。
+       渲染较贵（几万字），因此按 900ms 节流，只重排最新全文。 */
+    const previewPanel = get('market-agent-preview');
+    const previewBody = get('market-agent-preview-body');
+    const previewWrap = get('market-agent-preview-wrap');
+    const previewApi = typeof window.MGCReportPreview === 'object' && window.MGCReportPreview ? window.MGCReportPreview : null;
+    let liveText = '';
+    let lastPaintAt = 0;
+    const paintLive = (force) => {
+      if (!previewBody || !previewApi) return;
+      const now = Date.now();
+      if (!force && now - lastPaintAt < 900) return;
+      lastPaintAt = now;
+      previewBody.innerHTML = previewApi.toHTML(liveText);
+      if (previewPanel) {
+        previewPanel.hidden = false;
+        previewPanel.open = true;
+      }
+      const meta = get('market-agent-preview-meta');
+      if (meta) meta.textContent = `${previewApi.countChars(liveText).toLocaleString('zh-CN')} 字 · 正在排版`;
+      if (previewWrap) previewWrap.scrollTop = previewWrap.scrollHeight;
+    };
     let traceId = '';
     let streamError = null;
     let report = null;
@@ -1388,10 +1413,9 @@
             traceId = event.traceId;
           } else if (event.type === 'delta' && typeof event.text === 'string') {
             if (!received) { received = true; assistantContent.textContent = ''; running.stop(); }
-            assistantContent.textContent += event.text;
+            liveText += event.text;
+            paintLive(false);
             progress.addChars(event.text.length);
-            const box = get('market-agent-messages');
-            if (box) box.scrollTop = box.scrollHeight;
           } else if (event.type === 'status' || event.type === 'stage') {
             if (event.text) {
               const status = get('market-agent-live-status');
@@ -1407,7 +1431,7 @@
             }
             // 新一批开始前空一行，避免两章正文黏在一起
             if (event.stage === 'batch' && received && event.index > 1) {
-              assistantContent.textContent += '\n\n';
+              liveText += '\n\n';
             }
           } else if (event.type === 'batch') {
             const note = `第 ${event.index}/${event.total} 批完成（${event.chars} 字）`;
@@ -1434,8 +1458,16 @@
       if (report.inspection && report.inspection.ok === false) {
         summary.push(`体检提示：${report.inspection.issues.join('；')}`);
       }
-      // 用合并后的正文覆盖显示区，保证屏上看到的就是导出的那一版
-      assistantContent.textContent = `${report.markdown}\n\n——\n${summary.join('\n')}`;
+      // 用合并后的正文覆盖预览，保证屏上看到的就是导出的那一版
+      liveText = report.markdown;
+      paintLive(true);
+      if (previewWrap) previewWrap.scrollTop = 0;
+      const finalMeta = get('market-agent-preview-meta');
+      if (finalMeta) {
+        finalMeta.textContent = `${(stats.chars || report.markdown.length).toLocaleString('zh-CN')} 字 · ${report.chapters.length} 章 · ${stats.tables || 0} 表`;
+      }
+      // 聊天区只留一行结论；正文统一在上方成品预览里看，不再倒原始 Markdown
+      assistantContent.textContent = summary.join('\n');
       progress.finish(`全部完成：${report.chapters.length} 章、约 ${stats.chars || report.markdown.length} 字`);
       reportRounds.length = 0;
       reportRounds.push(report.markdown);
@@ -1447,6 +1479,15 @@
     } catch (error) {
       running.stop();
       progress.fail(error.message || '分章生成失败');
+      // 已经写出来的部分继续留在成品预览里，别因为中断就白丢
+      if (liveText) {
+        paintLive(true);
+        const meta = get('market-agent-preview-meta');
+        if (meta) {
+          const chars = previewApi ? previewApi.countChars(liveText) : liveText.length;
+          meta.textContent = `${chars.toLocaleString('zh-CN')} 字 · 已中断（已写部分保留，可再点格式重试）`;
+        }
+      }
       if (!received) assistantContent.textContent = error.message || '分章生成失败，请重试。';
       else appendMessage('error', error.message || '分章生成失败，请重试。');
       setBusy(false, '生成中断');
@@ -1505,6 +1546,11 @@
     const mode = REPORT_MODES[`${state.reportType}-${state.reportVersion}`];
     if (!mode) {
       setGenerateFeedback('请先选择上市公司 / 非上市公司以及详细版 / 简版。', true);
+      return;
+    }
+    if (!hasCompany()) {
+      setGenerateFeedback('请先填写标的公司名称（封面与文件名要用），再点生成。', true);
+      get('market-agent-company')?.focus();
       return;
     }
 
@@ -1662,6 +1708,11 @@
     return reportUploadedOnce || filesOfKind('report').length > 0;
   }
 
+  // 标的公司名称是封面与文件名的必填项，没填就不允许生成。
+  function hasCompany() {
+    return Boolean((get('market-agent-company')?.value || '').trim());
+  }
+
   // 发送按钮是否可用，以及上传区状态文案，都由这里统一计算，避免两处逻辑打架。
   function syncSendState() {
     const needsReport = REQUIRE_REPORT_FILE && !hasReportFile();
@@ -1806,6 +1857,8 @@
     if (!webView) return; // 未授权用户没有会话面板 DOM
     bindFileUpload('market-agent-upload-report', 'market-agent-report-input', { kind: 'report' });
     bindFileUpload('market-agent-upload-images', 'market-agent-images-input', { kind: 'image', imagesOnly: true });
+    // 公司名一改，生成按钮的可用状态与提示同步刷新（必填项）
+    get('market-agent-company')?.addEventListener('input', () => syncGenerateState());
     syncSendState();
     bindExport();
     document.querySelectorAll('[data-market-window]').forEach(button => {
