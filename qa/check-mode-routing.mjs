@@ -145,11 +145,14 @@ check("规则注入只在会话第一轮做一次，后续轮次靠会话历史"
 /* ---------- 与专家包原件比对（本机有才比，线上没有则跳过） ---------- */
 
 const copyPairs = Object.keys(FINGERPRINT);
+// 哈希前归一化换行符：git autocrlf 会把工作区文件转成 CRLF，而专家包原件是 LF，
+// 内容其实一字不差——比对的是内容，不是字节。
+const norm = (buf) => createHash("sha256").update(buf.toString("utf8").replace(/\r\n/g, "\n")).digest("hex");
 if (existsSync(EXPERT_REFERENCES)) {
   for (const file of copyPairs) {
     check(`${file} 与专家包原件一字不差`, () => {
-      const local = createHash("sha256").update(readFileSync(resolve(ROOT, "report-spec", file))).digest("hex");
-      const origin = createHash("sha256").update(readFileSync(resolve(EXPERT_REFERENCES, file))).digest("hex");
+      const local = norm(readFileSync(resolve(ROOT, "report-spec", file)));
+      const origin = norm(readFileSync(resolve(EXPERT_REFERENCES, file)));
       assert.equal(local, origin, "内容被改过，不是专家包原文");
     });
   }

@@ -712,10 +712,13 @@ function drawingXml(relId, cxTwip, cyTwip, docId, name) {
     + "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>";
 }
 
-/** 整页图封面：访客上传的就是一张排好的 A4 封面图，原样铺满。 */
+/** 整页图封面：访客上传的就是一张排好的 A4 封面图，原样铺满。
+ * 图片行必须用 exact 行距并配 2 号字的段落标记：行距继承正文的 1.35 倍时，
+ * 图片行高会被放大 1.35 倍，整页图直接顶出一页，封面后面多出一页空白。 */
 function coverImageXml(relId) {
-  return '<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>'
-    + drawingXml(relId, PW, 16828, 1, "cover")
+  return '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:jc w:val="center"/>'
+    + '<w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr></w:pPr>'
+    + drawingXml(relId, PW, COVER_H, 1, "cover")
     + "</w:p>";
 }
 
@@ -728,8 +731,9 @@ function coverImageXml(relId) {
 const COVER_BG = NAVY_DEEP;      // 整页深蓝：封面用最深那档，标题才立得住
 const COVER_INK = "F4F7FB";      // 标题亮色
 const COVER_MUTED = "AEBED0";    // 信息行
-// 比整页少 10 twips：与「整页图封面」的 841.4pt 同思路，留出放分节符的余量，满高会多一页空白
-const COVER_H = 16828;
+// 比整页少 38 twips：封面表格之后必须跟一个分节符段落，压扁后仍占 20 twips，
+// 再留 18 twips 给排版引擎的取整误差。满高（16838）必然多出一页空白。
+const COVER_H = 16800;
 const COVER_BOTTOM = 806;   // 封面最末一行文字的底边（页底留 36pt）
 
 function coverBrandXml(company, series, versionLabel) {
@@ -895,19 +899,32 @@ function coverGalleryXml(items, { company, series, versionLabel }) {
 
   // 主图先按「占满版心宽、高度不超过 6200」定尺寸，再拿剩余空间去分配上下留白：
   // 全塞成图片会把封面挤满，全留在底部又会头重脚轻。
-  const mainSize = fitWidth(mainItem, innerW, 6200);
-  const footH = 300 + 340 + 340 + 260;          // 分隔线 + 主体行 + 系列行 + 上间距
-  const imagesH = (topRowH ? 520 + topRowH + GAP : 520) + mainSize.h;
-  const spare = COVER_H - used - imagesH - footH;
-  const preGap = Math.max(520, 520 + Math.round(spare * 0.32));
+  // 图片段落行高必须显式 exact（图片高 + 6 twips 余量）：继承正文 1.35 倍行距时
+  // 图片行会被放大 1.35 倍，封面整体超高、末行溢出到第 2 页（整页深蓝大空白）。
+  const PRE_MIN = 520;                 // 标题块与图片之间的最小间距
+  const FOOTER_H = 300 + 560 + 440;    // 分隔线 + 主体行 + 系列行的固定高度
+  const GAPFOOT_MIN = 120;             // 主图与分隔线之间的最小间距
 
-  if (topRowH) push(cpara(topRowRuns, { before: preGap }), preGap + topRowH + GAP);
+  let cap = COVER_H - used - PRE_MIN - GAPFOOT_MIN - FOOTER_H
+    - (topRowH ? topRowH + 2 * GAP : 0);
+  if (cap < 900 && topRowH) {          // 极端竖图：先压上排副图保主图
+    topRowH = Math.max(600, topRowH + cap - 900);
+    cap = COVER_H - used - PRE_MIN - GAPFOOT_MIN - FOOTER_H - (topRowH + 2 * GAP);
+  }
+  const mainSize = fitWidth(mainItem, innerW, Math.min(6200, Math.max(cap, 600)));
+
+  // 剩余白按 32% 垫在标题与图片之间，其余留在页脚上方
+  const leftover = Math.max(0, COVER_H - used - (topRowH + 6) - (mainSize.h + 6)
+    - (topRowH ? 2 * GAP : 0) - FOOTER_H - GAPFOOT_MIN - PRE_MIN);
+  const preGap = PRE_MIN + Math.round(leftover * 0.32);
+
+  if (topRowH) push(cpara(topRowRuns, { before: preGap, line: topRowH + 6 }), preGap + topRowH + 6);
   push(cpara(
     drawingXml(`rIdCover${items.length}`, mainSize.w, mainSize.h, items.length, `cover${items.length}`),
-    { before: topRowH ? GAP : preGap }
-  ), (topRowH ? GAP : preGap) + mainSize.h);
+    { before: topRowH ? GAP : preGap, line: mainSize.h + 6 }
+  ), (topRowH ? GAP : preGap) + mainSize.h + 6);
 
-  const gapFoot = Math.max(120, COVER_H - used - (300 + 340 + 340 + 120));
+  const gapFoot = Math.max(GAPFOOT_MIN, COVER_H - used - FOOTER_H);
   push(cpara("", { before: gapFoot, line: 300, ruleInd: 2980, ruleSz: 8 }), gapFoot + 300);
   push(cpara(crun("研究主体：梦工场投资研究组　·　2026 年 11 月", 10, COVER_MUTED, { sp: 1.4 }), { before: 220, line: 340 }), 560);
   push(cpara(crun([series || "经典狠值系列", versionLabel].filter(Boolean).join("  ·  "), 9.5, GOLD, { sp: 2.0 }), { before: 120, line: 320 }), 440);
@@ -983,16 +1000,21 @@ export function renderReportDocx({
 
   // 分段：封面 / 报告说明 / 目录 / 正文
   const parts = [];
+  // 分节符段落压成 1pt（20 twips）：它跟在满页封面表格之后，用 Normal 默认行高（约 444 twips）
+  // 会被顶到下一页，凭空多出一页空白。
+  const sectBreak = (extra = "", pgnum = false) =>
+    `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>`
+    + `<w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr>${sectionProps(extra, pgnum)}</w:pPr></w:p>`;
   parts.push(
     !coverItems.length ? coverBrandXml(company, series, versionLabel)
       : presetCover ? coverImageXml("rIdCover")
         : coverGalleryXml(coverItems, { company, series, versionLabel })
   );
-  parts.push(`<w:p><w:pPr>${sectionProps("cover")}</w:pPr></w:p>`);
+  parts.push(sectBreak("cover"));
 
   if (frontBlocks.length) {
     parts.push(blocksToXml(frontBlocks, { listNumIds: { bullet: 0, decimal: 0 }, front: { size: frontSize, leading: frontLeading, after: frontAfter } }));
-    parts.push(`<w:p><w:pPr>${sectionProps()}</w:pPr></w:p>`);
+    parts.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr>${sectionProps()}</w:pPr></w:p>`);
   }
 
   parts.push(para(
@@ -1002,7 +1024,7 @@ export function renderReportDocx({
     + `<w:jc w:val="center"/>${spacing({ before: 4, after: 14, line: 240 })}`,
   ));
   parts.push(tocXml(tocMaxLevel));
-  parts.push(`<w:p><w:pPr>${sectionProps()}</w:pPr></w:p>`);
+  parts.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr>${sectionProps()}</w:pPr></w:p>`);
 
   parts.push(blocksToXml(bodyBlocks, { listNumIds: listIds }));
   parts.push(sectionProps("", true, "rIdFooter"));
