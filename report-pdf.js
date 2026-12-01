@@ -463,7 +463,7 @@ function renderBlocks(doc, blocks, { onHeading = null, compact = false } = {}) {
 }
 
 /* ───────────── 单趟渲染 ───────────── */
-async function renderPass({ markdown, frontMarkdown, company, series, versionLabel, coverImages, tocMaxLevel, tocNums = null, collectToc = false }) {
+async function renderPass({ markdown, frontMarkdown, company, series, versionLabel, coverImages, tocMaxLevel, tocNums = null, collectToc = false, fontPath = FONT_PATH }) {
   const doc = new PDFDocument({
     size: "A4",
     margins: MARGIN,
@@ -474,7 +474,7 @@ async function renderPass({ markdown, frontMarkdown, company, series, versionLab
       Creator: "梦工场官网 · 经典狠值系列",
     },
   });
-  doc.registerFont("CN", FONT_PATH);
+  doc.registerFont("CN", fontPath);
   doc.font("CN");
   const bodyBlocks = parseBlocks(markdown);
   const frontBlocks = frontMarkdown ? parseBlocks(frontMarkdown) : [];
@@ -594,18 +594,19 @@ export async function renderReportPdf({
   versionLabel = "",
   coverImages = [],
   tocMaxLevel = 3,
+  fontPath = FONT_PATH,        // 仅供字体对比工具用；线上不传，永远是包内字体
 } = {}) {
-  if (!existsSync(FONT_PATH)) throw new Error(`缺少中文字体文件：${FONT_PATH}`);
+  if (!existsSync(fontPath)) throw new Error(`缺少中文字体文件：${fontPath}`);
   if (!String(markdown || "").trim()) throw new Error("缺少正文 Markdown，无法排版 PDF。");
 
-  const passA = await renderPass({ markdown, frontMarkdown, company, series, versionLabel, coverImages, tocMaxLevel, collectToc: true });
+  const passA = await renderPass({ markdown, frontMarkdown, company, series, versionLabel, coverImages, tocMaxLevel, collectToc: true, fontPath });
   const tocNums = new Map(passA.collected.map(e => [e.text + "@" + e.level, e.page]));
-  const passB = await renderPass({ markdown, frontMarkdown, company, series, versionLabel, coverImages, tocMaxLevel, tocNums });
+  const passB = await renderPass({ markdown, frontMarkdown, company, series, versionLabel, coverImages, tocMaxLevel, tocNums, fontPath });
 
   // 两遍分页应当一致；万一不一致（极端边界），用第二遍的页码再校一轮
   if (passB.total !== passA.total || passB.bodyStartIdx !== passA.bodyStartIdx) {
     const tocNums2 = new Map(passB.collected.map(e => [e.text + "@" + e.level, e.page]));
-    const passC = await renderPass({ markdown, frontMarkdown, company, series, versionLabel, coverImages, tocMaxLevel, tocNums: tocNums2 });
+    const passC = await renderPass({ markdown, frontMarkdown, company, series, versionLabel, coverImages, tocMaxLevel, tocNums: tocNums2, fontPath });
     return passC.buffer;
   }
   return passB.buffer;
