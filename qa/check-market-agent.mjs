@@ -131,7 +131,8 @@ assert(client.includes('reportRounds') && client.includes('syncExportPanel'), '�
 assert(client.includes("data-export-version") && client.includes("data-export-format"), '客户端必须绑定两级选项点击');
 assert(client.includes('MGCReportExport'), '客户端必须调用导出模块');
 assert(exporter.includes('buildDocxBytes') && exporter.includes('zipStore'), '导出模块必须自行打包 docx');
-assert(exporter.includes('printPdf'), '导出模块必须提供 PDF 打印路径');
+assert(exporter.includes('printPdf'), '导出模块必须保留 PDF 打印兜底');
+  assert(client.includes('/report/pdf'), 'PDF 下载必须优先走服务端排版');
 assert(css.includes('.market-agent-export-versions') && css.includes('.market-agent-export-format'), '必须有导出区样式');
 
 // 安全：明文凭据只能存在于服务端 .env，绝不能进入前端资源

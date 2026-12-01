@@ -464,7 +464,8 @@ function kindOf(line) {
   return "para";
 }
 
-function parseBlocks(markdown) {
+/* parseBlocks 同时被 PDF 排版器（report-pdf.js）复用：docx 与 PDF 的正文分块口径一致 */
+export function parseBlocks(markdown) {
   const lines = String(markdown || "").replace(/\r\n?/g, "\n").split("\n");
   const blocks = [];
   let i = 0;

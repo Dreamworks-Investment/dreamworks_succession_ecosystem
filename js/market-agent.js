@@ -581,7 +581,7 @@
     md: '已开始下载 .md 文件，适合再加工或贴进知识库。',
     html: '已开始下载 .html 文件，双击即可用浏览器打开，样式与线上一致。',
     docx: '已开始下载 .docx 文件，可直接用 Word / WPS 打开并继续批注。',
-    pdf: 'PDF 已在新窗口打开并调起打印面板，在「目标打印机」里选择「另存为 PDF」即可保存。'
+    pdf: '已开始下载 .pdf 文件，可直接对外发送（服务端不可用时才会打开打印窗口）。'
   });
 
   function exporter() {
@@ -701,6 +701,61 @@
     }
   }
 
+  /* PDF 同 docx：走服务端排成真正的 PDF 文件（封面/目录真实页码/页码），
+   * 直接点一下就得到 .pdf 文件，不再让访客去打印窗口里手动「另存为 PDF」。
+   * 服务端不可用时回退打印窗口，访客至少还有一条路。 */
+  async function downloadPdfViaServer(payload, api) {
+    const company = (get('market-agent-company')?.value || '').trim();
+    if (!company) {
+      setExportFeedback('请先填写标的公司名称，封面与文件名都要用到。', true);
+      get('market-agent-company')?.focus();
+      return;
+    }
+    const versionLabel = MODE_VERSION_LABEL[state.reportMode]
+      || (payload.version === 'brief' ? '简版' : '详版');
+    setExportFeedback(`正在排版 PDF（${versionLabel}）…`);
+    try {
+      const response = await fetch(`${API}/report/pdf`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          markdown: payload.body,
+          company,
+          series: '经典狠值系列',
+          versionLabel,
+          sessionId: payload.sessionId || ''
+        })
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        throw new Error(detail?.error?.message || `服务端返回 ${response.status}`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${company}_${versionLabel}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setExportFeedback(`已生成 .pdf（${versionLabel}）：封面、报告说明、目录（真实页码）、页码齐全，可直接对外发送。`, false);
+    } catch (error) {
+      const result = api.printPdf(payload);
+      if (!result || !result.ok) {
+        setExportFeedback(
+          `服务端 PDF 不可用（${error.message}），打印窗口也没能打开。请先下载 .html 再自行打印为 PDF。`,
+          true
+        );
+        return;
+      }
+      setExportFeedback(
+        `服务端 PDF 不可用（${error.message}），已打开打印窗口：在「目标打印机」选「另存为 PDF」即可保存。`,
+        true
+      );
+    }
+  }
+
   function runExport(format) {
     const api = exporter();
     if (!api) {
@@ -720,18 +775,7 @@
       if (format === 'md') api.downloadMarkdown(payload);
       else if (format === 'html') api.downloadHtml(payload);
       else if (format === 'docx') { downloadDocxViaServer(payload, api); return; }
-      else if (format === 'pdf') {
-        const result = api.printPdf(payload);
-        if (!result.ok) {
-          setExportFeedback(
-            result.reason === 'popup-blocked'
-              ? '浏览器拦截了新窗口。请允许本站弹出窗口后重试，或先下载 .html 再自行打印为 PDF。'
-              : 'PDF 打印窗口打开失败，请先下载 .html 再自行打印为 PDF。',
-            true
-          );
-          return;
-        }
-      }
+      else if (format === 'pdf') { downloadPdfViaServer(payload, api); return; }
       setExportFeedback(EXPORT_FORMAT_HINTS[format] || '已开始下载。', false);
     } catch (error) {
       setExportFeedback('导出失败，请重试或换一种格式。', true);

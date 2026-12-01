@@ -54,12 +54,14 @@ const STORED_EXTENSIONS = new Set([
   ".woff", ".woff2", ".mp4", ".webm", ".pdf"
 ]);
 
-function walk(dir, out = []) {
+function walk(dir, out = [], depth = 0) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (EXCLUDED_DIRS.has(entry.name)) continue;
-      walk(full, out);
+      // 排除名单只对仓库根目录生效——vendor/ 里第三方包自己的 dist/、data/、node_modules/
+      // 是 PDF 排版器的运行依赖，必须进发布包，否则线上 PDF 排版直接挂。
+      if (depth === 0 && EXCLUDED_DIRS.has(entry.name)) continue;
+      walk(full, out, depth + 1);
     } else if (entry.isFile()) {
       if (isExcludedFile(entry.name)) continue;
       out.push(full);

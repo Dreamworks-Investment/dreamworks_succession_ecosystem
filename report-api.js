@@ -16,11 +16,13 @@
 
 import { readFileSync } from "node:fs";
 import { renderReportDocx } from "./report-render.js";
+import { renderReportPdf } from "./report-pdf.js";
 
 const MAX_MARKDOWN_BYTES = 4 * 1024 * 1024;
 const LIMIT = { scope: "report-render", limit: 30, windowMs: 15 * 60 * 1000 };
 const DOCX_MIME =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const PDF_MIME = "application/pdf";
 
 function badRequest(message, code = "INVALID_REQUEST") {
   const error = new Error(message);
@@ -97,7 +99,8 @@ export function createReportApi({
     );
   }
 
-  async function handleRender(req, res) {
+  /* 限流 + 请求体校验 + 封面挑选：docx 与 pdf 两条路由共用 */
+  async function parseReportPayload(req, res) {
     if (assertWithinRateLimit) {
       try {
         assertWithinRateLimit(req, LIMIT.scope, LIMIT.limit, LIMIT.windowMs);
@@ -106,7 +109,7 @@ export function createReportApi({
           ok: false,
           error: { code: "RATE_LIMITED", message: "生成请求过于频繁，请稍后再试。" }
         });
-        return;
+        return null;
       }
     }
 
@@ -118,48 +121,70 @@ export function createReportApi({
         ok: false,
         error: { code: error.code || "INVALID_BODY", message: error.message || "请求无效。" }
       });
-      return;
+      return null;
     }
 
     const markdown = typeof body.markdown === "string" ? body.markdown : "";
     if (!markdown.trim()) {
       const error = badRequest("缺少正文 Markdown：report-render 需要先拿到改写后的正文。", "MARKDOWN_REQUIRED");
       sendJson(res, error.statusCode, { ok: false, error: { code: error.code, message: error.message } });
-      return;
+      return null;
     }
 
     const company = String(body.company || "").trim();
     if (!company) {
       const error = badRequest("缺少公司名称：封面与文件名都要用到。", "COMPANY_REQUIRED");
       sendJson(res, error.statusCode, { ok: false, error: { code: error.code, message: error.message } });
-      return;
+      return null;
     }
 
-    let coverImagePath = "";
     let coverFile = null;
     let coverFiles = [];
     if (body.sessionId) {
       const manifest = await readManifestSafe(String(body.sessionId));
       coverFiles = pickCoverFiles(manifest.files, body.coverWorkspacePath);
       coverFile = coverFiles[0] || null;
-      if (coverFile && coverFile.absolutePath) coverImagePath = coverFile.absolutePath;
     }
+    return { body, markdown, company, coverFiles, coverFile };
+  }
+
+  function reportOptions({ body, coverFiles }) {
+    return {
+      markdown: body.markdown,
+      frontMarkdown: typeof body.frontMarkdown === "string" ? body.frontMarkdown : "",
+      company: String(body.company || "").trim(),
+      series: String(body.series || "经典狠值系列"),
+      versionLabel: String(body.versionLabel || ""),
+      coverImages: coverFiles.map(file => ({ data: readFileSync(file.absolutePath), name: file.name })),
+      tocMaxLevel: Math.min(Math.max(parseInteger(body.tocMaxLevel, 3), 1), 4),
+      frontSize: parseInteger(body.frontSize, 10.5),
+      frontLeading: parseInteger(body.frontLeading, 1.25),
+      frontAfter: parseInteger(body.frontAfter, 5)
+    };
+  }
+
+  function sendFile(res, buffer, mime, filename, coverFile) {
+    const payload = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+    res.writeHead(200, {
+      "Content-Type": mime,
+      "Content-Disposition": contentDisposition(filename),
+      "Content-Length": payload.length,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "X-Report-Cover": coverFile ? "image" : "brand",
+      "X-Report-Bytes": String(payload.length)
+    });
+    res.end(payload);
+  }
+
+  async function handleRender(req, res) {
+    const parsed = await parseReportPayload(req, res);
+    if (!parsed) return;
+    const { body, company, coverFiles, coverFile } = parsed;
 
     let buffer;
     try {
-      buffer = renderReportDocx({
-        markdown,
-        frontMarkdown: typeof body.frontMarkdown === "string" ? body.frontMarkdown : "",
-        company,
-        series: String(body.series || "经典狠值系列"),
-        versionLabel: String(body.versionLabel || ""),
-        coverImagePath,
-        coverImages: coverFiles.map(file => ({ data: readFileSync(file.absolutePath), name: file.name })),
-        tocMaxLevel: Math.min(Math.max(parseInteger(body.tocMaxLevel, 3), 1), 4),
-        frontSize: parseInteger(body.frontSize, 10.5),
-        frontLeading: parseInteger(body.frontLeading, 1.25),
-        frontAfter: parseInteger(body.frontAfter, 5)
-      });
+      buffer = renderReportDocx(reportOptions(parsed));
     } catch (error) {
       sendJson(res, 500, {
         ok: false,
@@ -169,19 +194,28 @@ export function createReportApi({
     }
 
     const suffix = body.versionLabel ? `_${safeStem(body.versionLabel, "")}` : "";
-    const filename = `${safeStem(company, "报告")}${suffix}.docx`;
-    const payload = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+    sendFile(res, buffer, DOCX_MIME, `${safeStem(company, "报告")}${suffix}.docx`, coverFile);
+  }
 
-    res.writeHead(200, {
-      "Content-Type": DOCX_MIME,
-      "Content-Disposition": contentDisposition(filename),
-      "Content-Length": payload.length,
-      "Cache-Control": "private, no-store",
-      "X-Content-Type-Options": "nosniff",
-      "X-Report-Cover": coverFile ? "image" : "brand",
-      "X-Report-Bytes": String(payload.length)
-    });
-    res.end(payload);
+  /* PDF：与 docx 同一套正文与封面输入，排成真正的 PDF 文件（不再只是打印窗口）。 */
+  async function handlePdf(req, res) {
+    const parsed = await parseReportPayload(req, res);
+    if (!parsed) return;
+    const { body, company, coverFiles, coverFile } = parsed;
+
+    let buffer;
+    try {
+      buffer = await renderReportPdf(reportOptions(parsed));
+    } catch (error) {
+      sendJson(res, 500, {
+        ok: false,
+        error: { code: "PDF_RENDER_FAILED", message: `PDF 排版失败：${error.message || error}` }
+      });
+      return;
+    }
+
+    const suffix = body.versionLabel ? `_${safeStem(body.versionLabel, "")}` : "";
+    sendFile(res, buffer, PDF_MIME, `${safeStem(company, "报告")}${suffix}.pdf`, coverFile);
   }
 
   return async function handleReportApi(req, res, pathname) {
@@ -199,6 +233,11 @@ export function createReportApi({
 
     if (pathname === "/api/market-agent/report/render" && req.method === "POST") {
       await handleRender(req, res);
+      return true;
+    }
+
+    if (pathname === "/api/market-agent/report/pdf" && req.method === "POST") {
+      await handlePdf(req, res);
       return true;
     }
 
