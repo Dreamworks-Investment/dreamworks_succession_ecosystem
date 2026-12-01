@@ -1734,8 +1734,17 @@
     button.addEventListener('click', () => input.click());
     input.addEventListener('change', () => {
       const picked = Array.from(input.files || []);
-      // 标的图片最多 3 张：超过时只保留新选的最后 3 张，避免列表无限膨胀
-      const incoming = options.imagesOnly && picked.length > 3 ? picked.slice(-3) : picked;
+      let incoming = picked;
+      // 标的图片最多 3 张：按「已选图片 + 本次新选」累计判断，超过只补足到 3 张。
+      // 之前只看本次新选数量，用户分次上传会累计超过 3 张，被服务端拒绝反复弹错。
+      if (options.imagesOnly) {
+        const alreadyImages = attachedFiles.filter(item => item.kind === 'image').length;
+        const room = Math.max(0, 3 - alreadyImages);
+        if (picked.length > room) {
+          incoming = picked.slice(0, room);
+          setGenerateFeedback(`封面图片最多 3 张，本次只保留了前 ${room} 张。`, true);
+        }
+      }
       incoming.forEach(file => {
         const duplicated = attachedFiles.some(item => item.file.name === file.name && item.file.size === file.size);
         if (!duplicated) attachedFiles.push({ file, kind });
