@@ -149,7 +149,7 @@ const prompt = await channel.buildPromptEnvelope("请按非上市详细版转换
 assert(prompt.includes("【本次会话已上传文件】"), "prompt 必须包含文件清单");
 assert(prompt.includes("inputs/01-底稿.md"), "prompt 必须包含 workspace 相对路径");
 assert(prompt.includes("ABCDEFG，营收 12.3 亿元"), "文本底稿正文必须注入 prompt");
-assert(prompt.includes("编码：base64"), "小体积图片必须以 base64 注入");
+assert(!prompt.includes("编码：base64"), "封面图片不得注入 prompt（图片只用于封面排版，注入会撑爆大底稿的 prompt 上限）");
 assert(prompt.includes("不要要求用户重新上传这些文件"), "必须明确禁止让访客重传");
 
 /* ---------------- 底稿注入上限：235KB 的真实深度研报必须整份进来 ---------------- */

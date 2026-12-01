@@ -749,10 +749,12 @@ export function createWealthAgentService({
     promptTimeoutMs: safeNumber(env.WORKBUDDY_PROMPT_TIMEOUT_MS, 600_000),
     noTextGraceMs: safeNumber(env.WORKBUDDY_NO_TEXT_GRACE_MS, 1_200),
     sessionTtlMs: safeNumber(env.WORKBUDDY_SESSION_TTL_MS, SESSION_TTL_MS),
-    // 市场专员会把底稿正文/base64 注入 prompt，默认放宽到 4MB；身家诊断仍保持 20KB。
+    // 市场专员会把底稿正文注入 prompt，默认放宽到 8MB；身家诊断仍保持 20KB。
+    // 封面图片不再注入（见 market-file-channel.js），但大研报底稿文本本身可能逼近 1MB，
+    // 加上专家规则与分批改写，4MB 偏紧，提到 8MB 更稳。
     maxPromptBytes: safeNumber(
       env.WORKBUDDY_MAX_PROMPT_BYTES,
-      String(env.WORKBUDDY_MOCK_PROFILE || "wealth").trim().toLowerCase() === "market" ? 4 * 1024 * 1024 : MAX_PROMPT_BYTES
+      String(env.WORKBUDDY_MOCK_PROFILE || "wealth").trim().toLowerCase() === "market" ? 8 * 1024 * 1024 : MAX_PROMPT_BYTES
     )
   };
   const fileChannel = createMarketFileChannel({ env });

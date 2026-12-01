@@ -35,7 +35,7 @@ assert(
   server.includes('"/api/market-agent", marketFileChannel, reportArchive'),
   '市场专员接口必须拿到归档实例，否则永远不会有记录'
 );
-assert(/^data\/$/m.test(gitignore), 'data/ 必须整目录进 .gitignore（客户正文不能进版本库）');
+assert(/^\/?data\/$/m.test(gitignore), 'data/ 必须整目录进 .gitignore（客户正文不能进版本库）');
 
 // 访客侧不能有任何列记录/看记录的入口
 assert(!server.includes('"/api/market-agent/archive"'), '访客侧不得出现归档接口');

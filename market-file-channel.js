@@ -261,6 +261,10 @@ export function createMarketFileChannel({ env = process.env } = {}) {
 
     const blocks = [];
     for (const file of files) {
+      // 封面图片不注入 prompt：图片只用于报告封面排版，不是分析素材。
+      // 之前把 base64 塞进 prompt，3 张图约 1MB 直接把 4MB 上限撑爆，
+      // 大底稿还没进来就报「内容过大」。图片在清单里标注清楚即可。
+      if (file.kind === "image") continue;
       const absolutePath = file.absolutePath || join(sessionDir(manifest.sessionId), file.workspacePath);
       let buffer;
       try {
