@@ -10,8 +10,8 @@ node_modules/
 !vendor/node_modules/**
 *.log
 
-# 发布包产物
-dist/
+# 发布包产物（只忽略仓库根目录的 dist，vendor 里第三方包自己的 dist 不能动）
+/dist/
 
 # 用量台账（运行期生成，不进版本库）
-data/
+/data/
