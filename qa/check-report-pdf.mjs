@@ -48,6 +48,8 @@ function makePng(w, h) {
   ]);
 }
 
+const EXP = { "品牌封面": 4, "整页图封面": 3, "多图画廊": 3 };
+
 const BODY = [
   "# 第一章 概况",
   "",
@@ -87,7 +89,11 @@ async function audit(name, args, { expectImages = 0 } = {}) {
     const pages = Math.max(...counts);
     if (pages < 3) fail(`${name}：页数 ${pages} 不合理（封面+目录+正文 至少 3 页）`);
     const hash = createHash("sha256").update(buf).digest("hex").slice(0, 12);
-    ok(`${name}：${pages} 页 / ${(buf.length / 1024).toFixed(0)}KB / 图 ${nImg} 张 / 指纹 ${hash}`);
+    // 页数快照：排版退化（文字链跨页算错、页码顶出空白页、表头缺失重排）都会让页数跳变。
+    // 主动改版式时同步更新 EXP.* 里的期望值，别的改动不许动它。
+    const expect = EXP[name];
+    if (expect && pages !== expect) fail(`${name}：页数 ${pages}，期望 ${expect}（排版退化或腾空页）`);
+    else ok(`${name}：${pages} 页 / ${(buf.length / 1024).toFixed(0)}KB / 图 ${nImg} 张 / 指纹 ${hash}`);
     return { pages, latin };
   } catch (error) {
     fail(`${name}：渲染抛错 ${error.message}`);
