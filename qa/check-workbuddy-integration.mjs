@@ -407,7 +407,7 @@ assert(
   /activeSessionId = await this\.initializeAndLoad\(sessionId, trace\);\s*\n\s*\/\/[^\n]*\n\s*await this\.setModel\(activeSessionId, trace\)/.test(agentSource),
   '断线重连后必须重新钉模型（load 出来的会话会回到云端默认）'
 );
-assert(serverSource.includes('WORKBUDDY_MODEL_ID: process.env.MARKET_WORKBUDDY_MODEL_ID || "deepseek-v4.1-flash"'),
+assert(serverSource.includes('WORKBUDDY_MODEL_ID: process.env.MARKET_WORKBUDDY_MODEL_ID || ""'),
   '市场专员默认钉 deepseek-v4.1-flash（可用环境变量覆盖）');
 assert(agentSource.includes('model: config.modelId || "auto"'), '状态接口要能看出当前钉的是哪个模型');
 

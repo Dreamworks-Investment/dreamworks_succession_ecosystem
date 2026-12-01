@@ -89,7 +89,7 @@ WorkBuddy Runtime 凭据（`WORKBUDDY_CLIENT_ID`、`WORKBUDDY_CLIENT_SECRET`、`
 
 部署检查：无痕窗口打开 `#market-agent`，未登录时应只看到认证封面；用市场专员账号登录后刷新，认证封面移除、会话面板出现，`GET /api/market-agent/status` 返回配置状态，`GET /api/strategy-auth/status` 不含任何凭据。
 
-- `MARKET_WORKBUDDY_MODEL_ID`（可选）：钉住市场专员用的模型，默认 `deepseek-v4.1-flash`。不设置也生效；云端默认的 `auto` 会按任务自选模型，研报改写会出现口径漂移，所以默认钉死。可填的值见 ACP `session/new` 返回的模型清单（如 `glm-5.3-flash`、`deepseek-v4-pro`）。
+- `MARKET_WORKBUDDY_MODEL_ID`（可选）：钉住市场专员用的模型。**默认不设置 = auto**（云端按任务自选模型）。要钉住时填 ACP `session/new` 返回的模型清单里的值（如 `deepseek-v4.1-flash`、`glm-5.3-flash`、`deepseek-v4-pro`）。
 - `WORKBUDDY_PROMPT_TIMEOUT_MS`（可选）：单轮对话超时，默认 **10 分钟**。简版（B/D）是一次性生成十万字上下，原来写死 180 秒会把它拦在半截，而访客在页面上只看到"生成完了"，察觉不到正文被截断。不要调小。
 - `WORKBUDDY_FILE_TEXT_BYTES`（可选）：单个 txt/md 底稿注入提示词的上限，**默认 1MB**（中文约 35 万字，一次深度研报底稿 200–300KB 能整份进来）。不要调小：超限会把底稿截断，访客看不到任何提示，模型只能拿到后半段缺失的稿子照常写完。上级还有 `WORKBUDDY_MAX_PROMPT_BYTES`（市场专员默认 4MB）兜底，顶到那一条会直接报"输入过大"而不是静默截断。
 

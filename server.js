@@ -795,9 +795,9 @@ export function createDreamworksServer(options = {}) {
       ...process.env,
       WORKBUDDY_AGENT_ID: process.env.MARKET_WORKBUDDY_AGENT_ID || process.env.WORKBUDDY_AGENT_ID,
       WORKBUDDY_AGENT_NAME: process.env.MARKET_WORKBUDDY_AGENT_NAME || process.env.WORKBUDDY_AGENT_NAME || "梦工场市场专员",
-      // 研报改写要前后口径一致：云端默认会按任务自选（实测给了 glm-5.3-flash），
-      // 所以这里钉死 deepseek-v4.1-flash。要换模型只改环境变量，不动代码。
-      WORKBUDDY_MODEL_ID: process.env.MARKET_WORKBUDDY_MODEL_ID || "deepseek-v4.1-flash",
+      // 模型选择：默认 auto（云端按任务自选）。要钉住某个模型时设
+      // MARKET_WORKBUDDY_MODEL_ID（如 deepseek-v4.1-flash），留空/不设即 auto。
+      WORKBUDDY_MODEL_ID: process.env.MARKET_WORKBUDDY_MODEL_ID || "",
       // 本地演示时用市场研究口径的模拟回复，避免出现身家诊断话术
       WORKBUDDY_MOCK_PROFILE: process.env.MARKET_WORKBUDDY_MOCK_PROFILE || "market"
     }
