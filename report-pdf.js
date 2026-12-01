@@ -5,7 +5,7 @@
  * 火山引擎环境没有 Word、没有 Chromium，所以用纯 JS 的 pdfkit 做服务端排版，
  * vendored 在 vendor/（零 npm install，部署方式不变）。
  *
- * 字体：思源黑体 Noto Sans SC 可变字体（OFL 开源授权，可随发布包分发），
+ * 字体：霞鹜文楷 LXGW WenKai（OFL 开源授权，可随发布包分发，与专家包的华文楷体同属楷体风格），
  * 子集嵌入（只嵌用到的字形），单份 PDF 体积可控。加粗用描边（fill+stroke）实现——
  * 可变字体没有独立的 Bold 实例，描边是跨平台最稳的做法。
  *
@@ -28,7 +28,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const PDFDocument = require(join(HERE, "vendor/node_modules/pdfkit/js/pdfkit.js"));
 
-const FONT_PATH = join(HERE, "fonts/NotoSerifSC-VF.ttf");
+const FONT_PATH = join(HERE, "fonts/LXGWWenKai-Regular.ttf");   // 霞鹜文楷（OFL），与专家包华文楷体同属楷体
 
 /* 品牌色：与 report-render.js 完全一致 */
 const NAVY = "#0D2B48";
@@ -100,10 +100,20 @@ function fullBleed(doc, fn) {
 }
 
 /* ───────────── 封面（与 docx 的三个封面路径一一对应） ───────────── */
+/* 加粗 = 填充一遍 + 描边叠一遍。
+ * 注意：pdfkit 的 {stroke:true} 是 PDF 文字渲染模式 1（只描边、不填充），
+ * 单用会画出空心字；所以必须先正常填色绘制，再在同一位置描边加粗。 */
+function drawTextBold(doc, text, x, y, { size, color, lineWidth = 0.4, opts = {} } = {}) {
+  doc.fontSize(size).fillColor(color);
+  doc.text(text, x, y, opts);
+  doc.fontSize(size).lineWidth(lineWidth).strokeColor(color);
+  doc.text(text, x, y, { ...opts, stroke: true });
+}
+
 function centeredLine(doc, str, pt, color, y, { sp = 0, bold = false } = {}) {
-  doc.fontSize(pt).fillColor(color);
-  if (bold) doc.lineWidth(0.6).strokeColor(color);
-  doc.text(str, 0, y, { width: PAGE_W, align: "center", characterSpacing: sp, lineBreak: false, stroke: bold });
+  const opts = { width: PAGE_W, align: "center", characterSpacing: sp, lineBreak: false };
+  if (bold) drawTextBold(doc, str, 0, y, { size: pt, color, lineWidth: Math.max(0.4, pt * 0.03), opts });
+  else doc.fontSize(pt).fillColor(color).text(str, 0, y, opts);
 }
 
 function goldRule(doc, y, halfW = 148) {
@@ -271,9 +281,11 @@ function drawParagraph(doc, segs, {
     let runBold = lines[li][0].bold;
     const emit = () => {
       if (!run) return;
-      doc.fontSize(size).fillColor(color);
-      if (runBold) doc.lineWidth(Math.max(0.35, size * 0.04)).strokeColor(color);
-      doc.text(run, x, y, { lineBreak: false, stroke: runBold || undefined });
+      if (runBold) {
+        drawTextBold(doc, run, x, y, { size, color, lineWidth: Math.max(0.35, size * 0.04), opts: { lineBreak: false } });
+      } else {
+        doc.fontSize(size).fillColor(color).text(run, x, y, { lineBreak: false });
+      }
       x += doc.widthOfString(run);
       run = "";
     };
@@ -382,11 +394,12 @@ function drawTable(doc, rows, { compact = false } = {}) {
     for (let c = 0; c < ncol; c++) {
       // 表头：深蓝底 + 白字（底色必须画，否则白字画在白纸上 = 表头消失）
       if (head) doc.rect(x, y, widths[c], rowH(cells)).fill(NAVY);
-      doc.fontSize(cellPt).fillColor(head ? "#FFFFFF" : INK);
-      if (head) doc.lineWidth(0.4).strokeColor("#FFFFFF");
-      doc.text(String(cells[c] || ""), x + padX, y + padY, {
-        width: widths[c] - padX * 2, lineGap: 1.5, stroke: head || undefined,
-      });
+      const cellOpts = { width: widths[c] - padX * 2, lineGap: 1.5 };
+      if (head) {
+        drawTextBold(doc, String(cells[c] || ""), x + padX, y + padY, { size: cellPt, color: "#FFFFFF", lineWidth: 0.4, opts: cellOpts });
+      } else {
+        doc.fontSize(cellPt).fillColor(INK).text(String(cells[c] || ""), x + padX, y + padY, cellOpts);
+      }
       x += widths[c];
     }
   };
@@ -503,7 +516,7 @@ async function renderPass({ markdown, frontMarkdown, company, series, versionLab
   let ty = doc.y;
   doc.fontSize(16).fillColor(NAVY).lineWidth(0.8).strokeColor(NAVY);
   const tocTitleW = doc.widthOfString("目  录");
-  doc.text("目  录", (PAGE_W - tocTitleW) / 2, ty + 4, { lineBreak: false, stroke: true });
+  drawTextBold(doc, "目  录", (PAGE_W - tocTitleW) / 2, ty + 4, { size: 16, color: NAVY, lineWidth: 0.6, opts: { lineBreak: false } });
   doc.moveTo(MARGIN.left, ty + 40).lineTo(MARGIN.left + CONTENT_W, ty + 40).lineWidth(1).stroke(GOLD);
   ty += 58;
   for (let i = 0; i < entries.length; i++) {
