@@ -182,12 +182,13 @@ async function consumeSse(body, onEnvelope) {
 }
 
 class AcpConnection {
-  constructor({ url, token, fetchImpl, rpcTimeoutMs, noTextGraceMs, modelId = "" }) {
+  constructor({ url, token, fetchImpl, rpcTimeoutMs, noTextGraceMs, promptTimeoutMs = 180_000, modelId = "" }) {
     this.url = url;
     this.token = token;
     this.fetchImpl = fetchImpl;
     this.rpcTimeoutMs = rpcTimeoutMs;
     this.noTextGraceMs = noTextGraceMs;
+    this.promptTimeoutMs = promptTimeoutMs;
     this.modelId = modelId;
     this.connectionId = "";
     this.rpcId = 0;
@@ -514,7 +515,7 @@ class AcpConnection {
       const result = await this.rpc(
         "session/prompt",
         { sessionId: activeSessionId, prompt: contentParts },
-        180_000,
+        this.promptTimeoutMs,
         trace
       );
       if (turn.authRequired) {
@@ -743,6 +744,9 @@ export function createWealthAgentService({
     reportSpecEnabled: String(env.MARKET_REPORT_SPEC || "").trim().toLowerCase() !== "off",
     runtimeTimeoutMs: safeNumber(env.WORKBUDDY_RUNTIME_TIMEOUT_MS, 50_000),
     rpcTimeoutMs: safeNumber(env.WORKBUDDY_RPC_TIMEOUT_MS, 60_000),
+    // 一轮对话（简版一次性生成）的超时。原来写死 180 秒：简版正文动辄十万字，
+    // 生成到一半就被判超时，访客拿到的是半截报告且看不出被截断。放宽到 10 分钟。
+    promptTimeoutMs: safeNumber(env.WORKBUDDY_PROMPT_TIMEOUT_MS, 600_000),
     noTextGraceMs: safeNumber(env.WORKBUDDY_NO_TEXT_GRACE_MS, 1_200),
     sessionTtlMs: safeNumber(env.WORKBUDDY_SESSION_TTL_MS, SESSION_TTL_MS),
     // 市场专员会把底稿正文/base64 注入 prompt，默认放宽到 4MB；身家诊断仍保持 20KB。
@@ -1050,6 +1054,7 @@ export function createWealthAgentService({
       fetchImpl,
       rpcTimeoutMs: config.rpcTimeoutMs,
       noTextGraceMs: config.noTextGraceMs,
+      promptTimeoutMs: config.promptTimeoutMs,
       modelId: config.modelId
     });
     await acp.connect(trace);

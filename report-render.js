@@ -662,22 +662,61 @@ function tocXml(maxLevel) {
   );
 }
 
-function coverImageXml(relId) {
-  const cx = Math.round(595.3 * 12700);
-  const cy = Math.round(841.4 * 12700);
-  return '<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>'
-    + "<w:r><w:drawing>"
+/* 从 PNG / JPEG 头里读像素尺寸。
+ * 封面图必须按原比例摆进版面：横图硬塞竖框，公司门头和产线招牌就被裁掉了。 */
+function imageInfo(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 24) return null;
+  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+    const width = buffer.readUInt32BE(16);
+    const height = buffer.readUInt32BE(20);
+    return width && height ? { type: "png", width, height } : null;
+  }
+  if (buffer[0] === 0xff && buffer[1] === 0xd8) {
+    let off = 2;
+    while (off + 9 < buffer.length) {
+      if (buffer[off] !== 0xff) { off += 1; continue; }
+      const marker = buffer[off + 1];
+      if (marker === 0xff) { off += 1; continue; }
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { off += 2; continue; }
+      const len = buffer.readUInt16BE(off + 2);
+      if (len < 2) break;
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        const height = buffer.readUInt16BE(off + 5);
+        const width = buffer.readUInt16BE(off + 7);
+        return width && height ? { type: "jpeg", width, height } : null;
+      }
+      off += 2 + len;
+    }
+  }
+  return null;
+}
+
+const EMU_PER_TWIP = 635;
+
+/** 单张内联图；宽高都以 twips 给，内部换成 EMU。 */
+function drawingXml(relId, cxTwip, cyTwip, docId, name) {
+  const cx = Math.round(cxTwip * EMU_PER_TWIP);
+  const cy = Math.round(cyTwip * EMU_PER_TWIP);
+  const label = esc(name || "cover");
+  return "<w:r><w:drawing>"
     + '<wp:inline distT="0" distB="0" distL="0" distR="0">'
     + `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`
-    + '<wp:docPr id="1" name="cover"/>'
+    + `<wp:docPr id="${docId}" name="${label}"/>`
     + '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
     + '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
     + '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
-    + '<pic:nvPicPr><pic:cNvPr id="1" name="cover.png"/><pic:cNvPicPr/></pic:nvPicPr>'
+    + `<pic:nvPicPr><pic:cNvPr id="${docId}" name="${label}"/><pic:cNvPicPr/></pic:nvPicPr>`
     + `<pic:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`
     + `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`
     + '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
-    + "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>";
+    + "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>";
+}
+
+/** 整页图封面：访客上传的就是一张排好的 A4 封面图，原样铺满。 */
+function coverImageXml(relId) {
+  return '<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>'
+    + drawingXml(relId, PW, 16828, 1, "cover")
+    + "</w:p>";
 }
 
 /* 品牌封面（用户没传封面图时）：深蓝整页 + 金色细线 + 亮色标题。
@@ -768,6 +807,125 @@ function coverBrandXml(company, series, versionLabel) {
     + `<w:vAlign w:val="top"/></w:tcPr>${inner}</w:tc></w:tr></w:tbl>`;
 }
 
+/* 有封面图时的正式封面：深墨整页 + 金线 + 标题 + 1~3 张实拍图。
+ *
+ * 为什么不是「把上传的图原样铺满整页」：访客传的是公司实景/产品图，不是排好的封面。
+ * 原样铺满会得到一张没有公司名、没有标题的照片页，客户拿到手不知道这是什么；
+ * 三张图也只用到一张。这里按「上排两张 + 下方宽幅主图」摆进版面，标题压在图片上方。
+ *
+ * 单位说明：本函数内部一律用 twips（1pt = 20twips），与 coverBrandXml 的 pt 口径不同，
+ * 因为图片尺寸和行高都要精确相加，统一到一个单位不容易错。
+ */
+function coverGalleryXml(items, { company, series, versionLabel }) {
+  const crun = (text, pt, color, { bold = false, sp = 0 } = {}) => {
+    const sz = Math.round(pt * 2);
+    let r = `<w:r><w:rPr><w:rFonts w:ascii="${FONT_ASCII}" w:hAnsi="${FONT_ASCII}" w:eastAsia="${FONT}"/>`;
+    if (bold) r += "<w:b/><w:bCs/>";
+    r += `<w:color w:val="${color}"/>`;
+    if (sp) r += `<w:spacing w:val="${Math.round(sp * 20)}"/>`;
+    r += `<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>`;
+    r += `</w:rPr><w:t xml:space="preserve">${esc(text)}</w:t></w:r>`;
+    return r;
+  };
+  const cpara = (inner, { before = 0, line = null, ruleInd = 0, ruleSz = 0 } = {}) => {
+    let p = "<w:pPr>";
+    if (ruleSz) p += `<w:pBdr><w:bottom w:val="single" w:sz="${ruleSz}" w:space="4" w:color="${GOLD}"/></w:pBdr>`;
+    p += `<w:spacing w:before="${before}" w:after="0"`;
+    p += line ? ` w:line="${line}" w:lineRule="exact"/>` : "/>";
+    if (ruleInd) p += `<w:ind w:left="${ruleInd}" w:right="${ruleInd}"/>`;
+    p += '<w:jc w:val="center"/></w:pPr>';
+    return `<w:p>${p}${inner}</w:p>`;
+  };
+  // 长公司名自动缩字号：封面主标题折成两行就废了
+  const fitPt = (text, size, maxPt) => {
+    const width = (pt) => [...text].reduce((w, ch) => w + (ch.codePointAt(0) > 0x2e80 ? pt : pt * 0.55), 0);
+    let pt = size;
+    while (pt > 14 && width(pt) > maxPt) pt -= 1;
+    return pt;
+  };
+  const ratioOf = (item) => item.info.width / item.info.height;
+  const fitWidth = (item, maxW, maxH) => {
+    const r = ratioOf(item);
+    let w = maxW;
+    let h = Math.round(w / r);
+    if (h > maxH) { h = maxH; w = Math.round(h * r); }
+    return { w, h };
+  };
+
+  const SIDE = 1120;                 // 左右留白
+  const innerW = PW - SIDE * 2;      // 9666
+  const name = company || "研究报告";
+  const tpt = fitPt(name, 26, 420);
+
+  const parts = [];
+  let used = 0;
+  const push = (xml, height) => { parts.push(xml); used += height; };
+
+  push(cpara(crun(`深度研究报告  ·  ${series || "经典狠值系列"}`, 10.5, GOLD, { sp: 3.8 }), { before: 340, line: 400 }), 740);
+  push(cpara("", { before: 0, line: 300, ruleInd: 2680, ruleSz: 8 }), 300);
+  push(cpara(crun(name, tpt, COVER_INK, { bold: true, sp: 1.2 }), { before: 420, line: Math.round(tpt * 1.24 * 20) }), 420 + Math.round(tpt * 1.24 * 20));
+  push(cpara(
+    crun("“确定性狠值”", 15, GOLD, { bold: true, sp: 1.0 }) + crun(" 深度研究报告", 15, COVER_INK, { bold: true, sp: 1.0 }),
+    { before: 140, line: 440 }
+  ), 580);
+  if (versionLabel) push(cpara(crun(versionLabel, 10.5, COVER_MUTED, { sp: 2.4 }), { before: 120, line: 340 }), 460);
+
+  const GAP = 240;
+  const others = items.slice(0, -1);
+  const mainItem = items[items.length - 1];
+
+  // 上排两张并排：同一行取同一高度，宽度按各自比例算，图不会被拉扁
+  let topRowH = 0;
+  let topRowRuns = "";
+  if (others.length === 1) {
+    // 只有两张图：副图摆在主图上方居中、宽度六成，不至于空出半页
+    const size = fitWidth(others[0], Math.round(innerW * 0.62), 2200);
+    topRowH = size.h;
+    topRowRuns = drawingXml("rIdCover1", size.w, size.h, 1, "cover1");
+  } else if (others.length >= 2) {
+    const each = Math.floor((innerW - GAP) / 2);
+    const h = Math.min(2600, ...others.slice(0, 2).map(item => Math.round(each / ratioOf(item))));
+    topRowH = h;
+    topRowRuns = others.slice(0, 2).map((item, i) => {
+      const w = Math.min(each, Math.round(h * ratioOf(item)));
+      return (i ? `<w:r><w:rPr><w:sz w:val="2"/></w:rPr><w:t xml:space="preserve">${"　"}</w:t></w:r>` : "")
+        + drawingXml(`rIdCover${i + 1}`, w, h, i + 1, `cover${i + 1}`);
+    }).join("");
+  }
+
+  // 主图先按「占满版心宽、高度不超过 6200」定尺寸，再拿剩余空间去分配上下留白：
+  // 全塞成图片会把封面挤满，全留在底部又会头重脚轻。
+  const mainSize = fitWidth(mainItem, innerW, 6200);
+  const footH = 300 + 340 + 340 + 260;          // 分隔线 + 主体行 + 系列行 + 上间距
+  const imagesH = (topRowH ? 520 + topRowH + GAP : 520) + mainSize.h;
+  const spare = COVER_H - used - imagesH - footH;
+  const preGap = Math.max(520, 520 + Math.round(spare * 0.32));
+
+  if (topRowH) push(cpara(topRowRuns, { before: preGap }), preGap + topRowH + GAP);
+  push(cpara(
+    drawingXml(`rIdCover${items.length}`, mainSize.w, mainSize.h, items.length, `cover${items.length}`),
+    { before: topRowH ? GAP : preGap }
+  ), (topRowH ? GAP : preGap) + mainSize.h);
+
+  const gapFoot = Math.max(120, COVER_H - used - (300 + 340 + 340 + 120));
+  push(cpara("", { before: gapFoot, line: 300, ruleInd: 2980, ruleSz: 8 }), gapFoot + 300);
+  push(cpara(crun("研究主体：梦工场投资研究组　·　2026 年 11 月", 10, COVER_MUTED, { sp: 1.4 }), { before: 220, line: 340 }), 560);
+  push(cpara(crun([series || "经典狠值系列", versionLabel].filter(Boolean).join("  ·  "), 9.5, GOLD, { sp: 2.0 }), { before: 120, line: 320 }), 440);
+
+  const none = ["top", "left", "bottom", "right", "insideH", "insideV"]
+    .map((s) => `<w:${s} w:val="none" w:sz="0" w:space="0" w:color="auto"/>`).join("");
+  return "<w:tbl><w:tblPr>"
+    + `<w:tblW w:w="${PW}" w:type="dxa"/><w:tblLayout w:type="fixed"/>`
+    + `<w:tblBorders>${none}</w:tblBorders>`
+    + '<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/>'
+    + '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>'
+    + `</w:tblPr><w:tblGrid><w:gridCol w:w="${PW}"/></w:tblGrid>`
+    + `<w:tr><w:trPr><w:trHeight w:val="${COVER_H}" w:hRule="atLeast"/><w:cantSplit/></w:trPr>`
+    + `<w:tc><w:tcPr><w:tcW w:w="${PW}" w:type="dxa"/>`
+    + `<w:shd w:val="clear" w:color="auto" w:fill="${COVER_BG}"/>`
+    + `<w:vAlign w:val="top"/></w:tcPr>${parts.join("")}</w:tc></w:tr></w:tbl>`;
+}
+
 /* ───────────── 主函数 ───────────── */
 export function renderReportDocx({
   markdown = "",
@@ -776,6 +934,7 @@ export function renderReportDocx({
   series = "经典狠值系列",
   versionLabel = "",
   coverImagePath = "",
+  coverImages = [],
   tocMaxLevel = 3,
   frontSize = 10.5,
   frontLeading = 1.25,
@@ -786,16 +945,26 @@ export function renderReportDocx({
   const frontBlocks = frontMarkdown ? parseBlocks(frontMarkdown) : [];
   const olRuns = countOlRuns(bodyBlocks);
 
-  let media = null;
-  let coverRel = "";
-  if (coverImagePath) {
+  // 封面图 1~3 张。单张且接近 A4 竖版比例时，视为「访客已经排好的整页封面」，原样铺满；
+  // 其余情况一律交给 coverGalleryXml 排成「标题 + 上排两张 + 下方宽幅主图」。
+  const cover = [];
+  const pushCover = (buffer) => {
+    if (!Buffer.isBuffer(buffer) || !buffer.length) return;
+    const info = imageInfo(buffer);
+    if (!info) return;                       // 认不出的格式不猜，退回品牌封面
+    cover.push({ buffer, info, ext: info.type === "png" ? "png" : "jpeg" });
+  };
+  if (Array.isArray(coverImages)) coverImages.forEach(item => pushCover(item?.data ?? item));
+  if (!cover.length && coverImagePath) {
     try {
-      media = readFileSync(coverImagePath);
-      coverRel = "rIdCover";
+      pushCover(readFileSync(coverImagePath));
     } catch {
-      media = null;
+      /* 文件不在了就当访客没传封面图，不阻断排版 */
     }
   }
+  const coverItems = cover.slice(0, 3);
+  const presetCover = coverItems.length === 1
+    && Math.abs(coverItems[0].info.width / coverItems[0].info.height - 0.707) < 0.08;
 
   const sectionProps = (extra = "", pgnum = false, footerRel = "") => {
     let s = "<w:sectPr>";
@@ -814,7 +983,11 @@ export function renderReportDocx({
 
   // 分段：封面 / 报告说明 / 目录 / 正文
   const parts = [];
-  parts.push(media ? coverImageXml(coverRel) : coverBrandXml(company, series, versionLabel));
+  parts.push(
+    !coverItems.length ? coverBrandXml(company, series, versionLabel)
+      : presetCover ? coverImageXml("rIdCover")
+        : coverGalleryXml(coverItems, { company, series, versionLabel })
+  );
   parts.push(`<w:p><w:pPr>${sectionProps("cover")}</w:pPr></w:p>`);
 
   if (frontBlocks.length) {
@@ -846,9 +1019,10 @@ export function renderReportDocx({
     '<Relationship Id="rIdSettings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>',
     '<Relationship Id="rIdFooter" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>',
   ];
-  if (media) {
-    rels.push(`<Relationship Id="${coverRel}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/cover.png"/>`);
-  }
+  coverItems.forEach((item, index) => {
+    const id = presetCover ? "rIdCover" : `rIdCover${index + 1}`;
+    rels.push(`<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/cover${index + 1}.${item.ext}"/>`);
+  });
   const documentRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
     + rels.join("") + "</Relationships>";
@@ -857,7 +1031,8 @@ export function renderReportDocx({
     + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
     + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
     + '<Default Extension="xml" ContentType="application/xml"/>'
-    + (media ? '<Default Extension="png" ContentType="image/png"/>' : "")
+    + (coverItems.some(item => item.ext === "png") ? '<Default Extension="png" ContentType="image/png"/>' : "")
+    + (coverItems.some(item => item.ext === "jpeg") ? '<Default Extension="jpeg" ContentType="image/jpeg"/>' : "")
     + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
     + '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
     + '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>'
@@ -880,7 +1055,9 @@ export function renderReportDocx({
     { name: "word/settings.xml", data: settingsXml() },
     { name: "word/footer1.xml", data: footerXml() },
   ];
-  if (media) entries.push({ name: "word/media/cover.png", data: media });
+  coverItems.forEach((item, index) => {
+    entries.push({ name: `word/media/cover${index + 1}.${item.ext}`, data: item.buffer });
+  });
 
   return zipStore(entries);
 }

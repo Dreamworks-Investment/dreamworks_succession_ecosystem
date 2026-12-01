@@ -14,6 +14,7 @@
  * 本模块不重复定义任何版式参数，避免两处规格各改各的。
  */
 
+import { readFileSync } from "node:fs";
 import { renderReportDocx } from "./report-render.js";
 
 const MAX_MARKDOWN_BYTES = 4 * 1024 * 1024;
@@ -72,6 +73,18 @@ export function createReportApi({
   }
 
   /* 从会话文件清单里挑封面图，只认 kind=image。 */
+  /* 封面图按访客上传的顺序取，最多 3 张（与前端「封面图片最多 3 张」的限制一致）。
+   * 指定了 coverWorkspacePath 时只认那一张——那是访客在前端挑过的主图。 */
+  function pickCoverFiles(files, wanted) {
+    const images = (files || []).filter(item => item.kind === "image" && item.absolutePath);
+    if (!images.length) return [];
+    if (wanted) {
+      const hit = images.find(item => item.workspacePath === wanted || item.fileId === wanted || item.name === wanted);
+      return hit ? [hit] : [];
+    }
+    return images.slice(0, 3);
+  }
+
   function pickCoverFile(files, wanted) {
     const images = (files || []).filter(item => item.kind === "image");
     if (!images.length) return null;
@@ -124,9 +137,11 @@ export function createReportApi({
 
     let coverImagePath = "";
     let coverFile = null;
+    let coverFiles = [];
     if (body.sessionId) {
       const manifest = await readManifestSafe(String(body.sessionId));
-      coverFile = pickCoverFile(manifest.files, body.coverWorkspacePath);
+      coverFiles = pickCoverFiles(manifest.files, body.coverWorkspacePath);
+      coverFile = coverFiles[0] || null;
       if (coverFile && coverFile.absolutePath) coverImagePath = coverFile.absolutePath;
     }
 
@@ -139,6 +154,7 @@ export function createReportApi({
         series: String(body.series || "经典狠值系列"),
         versionLabel: String(body.versionLabel || ""),
         coverImagePath,
+        coverImages: coverFiles.map(file => ({ data: readFileSync(file.absolutePath), name: file.name })),
         tocMaxLevel: Math.min(Math.max(parseInteger(body.tocMaxLevel, 3), 1), 4),
         frontSize: parseInteger(body.frontSize, 10.5),
         frontLeading: parseInteger(body.frontLeading, 1.25),

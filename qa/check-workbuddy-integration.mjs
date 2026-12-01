@@ -415,4 +415,16 @@ assert(agentSource.includes('model: config.modelId || "auto"'), '状态接口要
 const setModelBlock = agentSource.slice(agentSource.indexOf('async setModel(sessionId, trace)'));
 assert(/catch \(error\) \{[\s\S]{0,200}warning/.test(setModelBlock.slice(0, 900)), '钉模型失败只能记 warning，不能抛出去');
 
+/* ---------------- 单轮超时（简版一次写十万字，180 秒不够） ---------------- */
+
+// 实测：235KB 底稿跑 D 模式（非上市简版），正文写到一半就被判 ACP_TIMEOUT，
+// 访客只看到"生成完成"，截断这件事没有任何提示。所以超时必须可配、默认放到 10 分钟。
+assert(/promptTimeoutMs: safeNumber\(env\.WORKBUDDY_PROMPT_TIMEOUT_MS, 600_000\)/.test(agentSource),
+  '单轮对话超时默认 600000ms，且可用 WORKBUDDY_PROMPT_TIMEOUT_MS 覆盖');
+assert(!/"session\/prompt",\s*\n\s*\{[^}]*\},\s*\n\s*180_000/.test(agentSource),
+  'session/prompt 不得再用写死的 180 秒超时');
+assert(agentSource.includes('this.promptTimeoutMs,'), '超时值要经连接实例传入 RPC');
+assert(readFileSync(new URL("../.env.example", import.meta.url), "utf8").includes("WORKBUDDY_PROMPT_TIMEOUT_MS"),
+  '.env.example 要列出单轮超时');
+
 console.log('WorkBuddy wealth-agent integration checks passed.');

@@ -236,6 +236,13 @@
     }
   });
 
+  const MODE_VERSION_LABEL = Object.freeze({
+    A: '上市 · 详细版',
+    B: '上市 · 简版',
+    C: '非上市 · 详细版',
+    D: '非上市 · 简版'
+  });
+
   /* ---------------- 视图切换 ---------------- */
 
   function ensureValuePage() {
@@ -657,7 +664,10 @@
       get('market-agent-company')?.focus();
       return;
     }
-    const versionLabel = payload.version === 'brief' ? '简版' : '详版';
+    // 封面与文件名都要写清楚是「上市/非上市」的哪一版：只写「详版」，
+    // 客户过两周拿到文件夹里两个 docx 就分不清哪个是给谁的。
+    const versionLabel = MODE_VERSION_LABEL[state.reportMode]
+      || (payload.version === 'brief' ? '简版' : '详版');
     reportFeedback(`正在按完整版式排版（${versionLabel}）…`);
     try {
       const response = await fetch(`${API}/report/render`, {
