@@ -80,6 +80,20 @@
       </form>
     </section>
 
+    <section id="live" hidden>
+      <h2 class="live-title">正在跑的任务</h2>
+      <p class="hint">服务端此刻正在生成的任务。右上「最后活动」超过 90 秒没动，基本可判定中断；页面关掉不影响它继续跑。</p>
+      <table>
+        <thead>
+          <tr>
+            <th>开始</th><th>模式</th><th>进度</th><th>字数</th><th>最后活动</th><th>状态</th>
+          </tr>
+        </thead>
+        <tbody id="live-body"></tbody>
+      </table>
+      <p class="empty" id="live-empty" hidden>当前没有正在跑的任务。</p>
+    </section>
+
     <section id="records" hidden>
       <p class="hint" id="records-hint">所有转换记录都留在这里，不会自动清。要删某一条，点行尾的「删除」。</p>
       <table>
@@ -162,6 +176,70 @@
         gate.hidden = true;
         recordsView.hidden = false;
         toolbar.hidden = false;
+        startLive();
+      }
+
+      /* ---------------- 运行中任务（服务端状态，不依赖访客页面是否打开） ---------------- */
+      var liveTimer = null;
+
+      function agoText(ms) {
+        var s = Math.round(Number(ms || 0) / 1000);
+        if (s < 60) return s + ' 秒前';
+        var m = Math.round(s / 60);
+        if (m < 60) return m + ' 分钟前';
+        return Math.round(m / 60) + ' 小时前';
+      }
+
+      function renderLive(jobs) {
+        var section = document.getElementById('live');
+        var body = document.getElementById('live-body');
+        var empty = document.getElementById('live-empty');
+        if (!section || !body) return;
+        section.hidden = false;
+        body.innerHTML = '';
+        var running = (jobs || []).filter(function (job) { return job.status === 'running'; });
+        var recent = (jobs || []).filter(function (job) { return job.status !== 'running'; }).slice(0, 3);
+        var rowsHere = running.concat(recent);
+        empty.hidden = rowsHere.length > 0;
+        rowsHere.forEach(function (job) {
+          var tr = document.createElement('tr');
+          var progress = job.batchTotal
+            ? (job.batchIndex || 0) + '/' + job.batchTotal + ' 批'
+            : (job.stageText || '—');
+          var stateLabel;
+          if (job.status === 'running') stateLabel = job.idleMs > 90000 ? '疑似中断' : '进行中';
+          else if (job.status === 'done') stateLabel = '完成';
+          else if (job.status === 'failed') stateLabel = '失败';
+          else stateLabel = '中断';
+          [
+            clock(job.startedAt),
+            job.modeLabel || job.mode || '—',
+            progress,
+            Number(job.chars || 0).toLocaleString('zh-CN'),
+            agoText(job.idleMs),
+            stateLabel
+          ].forEach(function (value, index) {
+            var td = document.createElement('td');
+            td.textContent = value;
+            if (index === 3 || index === 4) td.className = 'num';
+            tr.appendChild(td);
+          });
+          if (job.status === 'running' && job.idleMs > 90000) tr.style.color = '#b3261e';
+          body.appendChild(tr);
+        });
+      }
+
+      function pollLive() {
+        return fetch(API + '/jobs', { headers: { Accept: 'application/json' } })
+          .then(function (response) { return response.ok ? response.json() : null; })
+          .then(function (body) { if (body && body.ok) renderLive(body.jobs); })
+          .catch(function () {});
+      }
+
+      function startLive() {
+        if (liveTimer) return;
+        pollLive();
+        liveTimer = setInterval(pollLive, 5000);
       }
 
       function render(list) {

@@ -1,4 +1,5 @@
 import http from "node:http";
+import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { createReadStream, statSync, existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
@@ -11,6 +12,7 @@ import { createMarketFileChannel } from "./market-file-channel.js";
 import { createReportApi } from "./report-api.js";
 import { createReportArchive } from "./report-archive.js";
 import { createReportAdminApi } from "./report-admin.js";
+import { createJobRegistry } from "./job-registry.js";
 import { reportModeTitle } from "./report-spec.js";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
@@ -413,7 +415,7 @@ async function archiveReport(archive, fileChannel, req, payload) {
   }
 }
 
-export async function handleWealthAgentApi(req, res, pathname, agentService, diagnostics = DEFAULT_DIAGNOSTICS, pathPrefix = "/api/wealth-agent", fileChannel = null, archive = null) {
+export async function handleWealthAgentApi(req, res, pathname, agentService, diagnostics = DEFAULT_DIAGNOSTICS, pathPrefix = "/api/wealth-agent", fileChannel = null, archive = null, jobs = null) {
   if (!pathname.startsWith(pathPrefix)) return false;
   if (!isSameOrigin(req)) {
     sendJson(res, 403, { ok: false, error: { code: "ORIGIN_REJECTED", message: "仅允许从本站发起专家诊断。" } });
@@ -578,10 +580,38 @@ export async function handleWealthAgentApi(req, res, pathname, agentService, dia
         "X-Content-Type-Options": "nosniff",
         "X-Dreamworks-Trace-Id": trace.traceId
       });
+      const job = jobs?.start ? jobs.start({
+        sessionId: composeMatch[1],
+        mode: String(body?.mode || "").toUpperCase(),
+        clientIp: clientAddress(req),
+        traceId: trace.traceId
+      }) : { id: "" };
+      let lastJobChars = 0;
       const emit = event => {
+        // 任务进度同步进登记簿，管理端与断线重连都靠它
+        try {
+          if (!jobs || !job.id) {
+            /* 没接登记簿就直接跳过 */
+          } else if (event?.type === "stage") {
+            jobs.touch(job.id, {
+              stage: event.stage || "",
+              stageText: event.text || "",
+              batchTotal: event.batchCount || undefined,
+              chapters: event.chapterCount || undefined,
+              batchIndex: event.stage === "batch" ? event.index : undefined
+            });
+          } else if (event?.type === "delta" && typeof event.text === "string") {
+            lastJobChars += event.text.length;
+            jobs.touch(job.id, { chars: lastJobChars });
+          } else if (event?.type === "batch") {
+            jobs.touch(job.id, { batchIndex: event.index, chars: lastJobChars });
+          }
+        } catch {
+          /* 登记簿异常不能影响生成 */
+        }
         if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(event) + "\n");
       };
-      emit({ type: "trace", traceId: trace.traceId });
+      emit({ type: "trace", traceId: trace.traceId, jobId: job.id });
       emit({ type: "status", text: "请求已提交，开始分章改写…" });
       // 分章要跑好几分钟，心跳间隔压到 10 秒，免得中间代理判定空闲断流。
       const heartbeat = setInterval(() => emit({ type: "heartbeat" }), 10_000);
@@ -612,9 +642,14 @@ export async function handleWealthAgentApi(req, res, pathname, agentService, dia
           diagnostic
         });
         emit({ type: "done", stopReason: "end_turn", traceId: trace.traceId });
+        jobs?.finish?.(job.id, {
+          chars: result.inspection?.stats?.chars || result.markdown?.length || 0,
+          chapters: result.chapters?.length || 0
+        });
       } catch (error) {
         const diagnostic = trace.fail(error);
         const { payload } = publicError(error, trace);
+        jobs?.fail?.(job.id, payload?.error?.message || error?.message || "生成失败");
         emit({ type: "error", traceId: trace.traceId, error: payload.error, diagnostic });
       } finally {
         clearInterval(heartbeat);
@@ -816,6 +851,13 @@ export function createDreamworksServer(options = {}) {
   const reportArchive = options.reportArchive || createReportArchive({
     root: join(ROOT, "data", "report-archive")
   });
+  // 生成任务登记簿：详细版跑 20~30 分钟，管理员要在任何一台机器上看到进度与心跳。
+  // 注意：火山引擎容器只有 /tmp 可写，写 data/ 会静默失败，所以落盘放临时区
+  const jobRegistry = options.jobRegistry || createJobRegistry({
+    root: join(tmpdir(), "mgc-market-jobs")
+  });
+  void Promise.resolve(jobRegistry.loadFromDisk?.())
+    .catch(error => console.warn("[jobs] 载入历史任务失败：", error && error.message ? error.message : error));
   if (typeof reportArchive.startAutoPurge === "function" && !archivePurgeTimer) {
     archivePurgeTimer = reportArchive.startAutoPurge();
   }
@@ -824,6 +866,7 @@ export function createDreamworksServer(options = {}) {
     .catch(error => console.warn("[archive] 启动清理失败：", error && error.message ? error.message : error));
   const reportAdminApi = options.reportAdminApi || createReportAdminApi({
     archive: reportArchive,
+    jobs: jobRegistry,
     sendJson,
     readJsonBody,
     assertWithinRateLimit,
@@ -850,7 +893,7 @@ export function createDreamworksServer(options = {}) {
     }
     if (await reportApi(req, res, pathname)) return;
     if (await handleWealthAgentApi(req, res, pathname, agentService, diagnostics)) return;
-    if (await handleWealthAgentApi(req, res, pathname, marketAgentService, diagnostics, "/api/market-agent", marketFileChannel, reportArchive)) return;
+    if (await handleWealthAgentApi(req, res, pathname, marketAgentService, diagnostics, "/api/market-agent", marketFileChannel, reportArchive, jobRegistry)) return;
     if (await reportAdminApi(req, res, pathname)) return;
     if (await handleStrategyAuthApi(req, res, pathname, strategyAuthService)) return;
     if (await handleOfficeTourAuthApi(req, res, pathname, officeTourAuthService)) return;

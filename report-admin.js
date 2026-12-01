@@ -53,6 +53,7 @@ function isSecureRequest(req) {
 
 export function createReportAdminApi({
   archive,
+  jobs = null,
   sendJson,
   readJsonBody,
   assertWithinRateLimit,
@@ -119,6 +120,16 @@ export function createReportAdminApi({
     if (!pathname.startsWith("/api/market-admin")) return false;
     if (!isSameOrigin(req)) {
       sendJson(res, 403, { ok: false, error: { code: "ORIGIN_REJECTED", message: "仅允许从本站查看转换记录。" } });
+      return true;
+    }
+
+    // 运行中任务看板：管理员在任何一台机器上都能看到谁在跑、跑到第几批、多久没动静
+    if (pathname === "/api/market-admin/jobs" && req.method === "GET") {
+      if (!guard(req, res)) return true;
+      sendJson(res, 200, {
+        ok: true,
+        jobs: typeof jobs?.list === "function" ? jobs.list() : []
+      });
       return true;
     }
 
