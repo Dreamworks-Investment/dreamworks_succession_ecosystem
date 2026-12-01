@@ -28,7 +28,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const PDFDocument = require(join(HERE, "vendor/node_modules/pdfkit/js/pdfkit.js"));
 
-const FONT_PATH = join(HERE, "fonts/LXGWWenKai-Regular.ttf");   // 霞鹜文楷（OFL），与专家包华文楷体同属楷体
+/* 正文字体：默认随包内嵌霞鹜文楷（OFL，可自由分发）。
+ * 本地做版式对比时可用 MARKET_REPORT_PDF_FONT 指到系统字体（如华文宋体），
+ * 但商业字体只允许本地预览，绝不能进发布包、也不能随客户 PDF 分发。 */
+const FONT_PATH = process.env.MARKET_REPORT_PDF_FONT || join(HERE, "fonts/LXGWWenKai-Regular.ttf");
 
 /* 品牌色：与 report-render.js 完全一致 */
 const NAVY = "#0D2B48";
