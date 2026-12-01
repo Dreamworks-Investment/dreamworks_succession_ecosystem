@@ -122,6 +122,18 @@
 .wealth-agent-console-actions { display:flex; padding:0 18px 18px; justify-content:space-between; align-items:center; gap:12px; }
 .wealth-agent-end { border:0; color:#8b4e47; background:transparent; font-size:.7rem; text-decoration:underline; cursor:pointer; }
 
+/* 市场专员底部左侧：返回按钮 + 报告档案入口（管理员看转换记录，低调不喧宾夺主） */
+.market-agent-console-left { display:flex; align-items:center; gap:14px; }
+.market-agent-archive-link {
+  font-size:.72rem;
+  color:#5a6b7b;
+  text-decoration:none;
+  border-bottom:1px dashed #b8c4d0;
+  padding-bottom:1px;
+  transition:color .15s ease, border-color .15s ease;
+}
+.market-agent-archive-link:hover { color:#0d2b48; border-color:#0d2b48; }
+
 .wealth-agent-diagnostics {
   margin-top:14px;
   border:1px solid #d8e2e9;

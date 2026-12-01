@@ -17,7 +17,7 @@
 <link href="css/value-agent-websdk.css?v=17" rel="stylesheet"/>
 <link href="css/service-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/wealth-diagnosis.css?v=2" rel="stylesheet"/>
-<link href="css/wealth-agent.css?v=2" rel="stylesheet"/>
+<link href="css/wealth-agent.css?v=3" rel="stylesheet"/>
 <link href="css/family-trust-system.css?v=2" rel="stylesheet"/>
 <link href="css/academy-assessment.css" rel="stylesheet"/>
 <link href="css/final-business-pages.css?v=3" rel="stylesheet"/>
@@ -2188,7 +2188,7 @@
 <p class="strategy-auth-message" data-strategy-auth-message="market" role="alert" aria-live="polite"></p>
 <button class="strategy-auth-submit" type="submit">验证并进入市场专员 <span aria-hidden="true">→</span></button>
 </form>
-<div class="strategy-auth-foot"><span>独立权限 · 狠值市场</span><button onclick="marketShowIntro({ pushHistory: true, scrollToEntry: true })" type="button">返回狠值投资</button></div>
+<div class="strategy-auth-foot"><button onclick="marketShowIntro({ pushHistory: true, scrollToEntry: true })" type="button">返回狠值投资</button></div>
 </div>
 </section>
 </article>
@@ -2376,7 +2376,10 @@
 <button class="btn btn-primary" id="market-agent-send" type="submit">发送</button>
 </form>
 <div class="wealth-agent-console-actions">
-<button class="btn btn-secondary btn-sm" id="market-agent-back" type="button">← 返回入口</button>
+<div class="market-agent-console-left">
+<button class="btn btn-secondary btn-sm" id="market-agent-back" type="button">← 返回报告选择</button>
+<a class="market-agent-archive-link" href="/admin/report-records" target="_blank" rel="noopener">报告档案</a>
+</div>
 <button class="wealth-agent-end" id="market-agent-end" type="button">结束并清除本次会话</button>
 </div>
 </section>
@@ -3380,7 +3383,7 @@
 <script type="module" src="js/value-agent-websdk.js?v=1"></script>
 <script src="js/report-export.js?v=1"></script>
 <script src="js/report-preview.js?v=1"></script>
-<script src="js/market-agent.js?v=26"></script>
+<script src="js/market-agent.js?v=27"></script>
 <script type="module" src="js/service-agent-websdk.js?v=2"></script>
 <script src="js/academy-assessment.js"></script>
 <script src="js/final-business-pages.js?v=6"></script>
