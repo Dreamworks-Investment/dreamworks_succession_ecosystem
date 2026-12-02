@@ -14,7 +14,7 @@
 <link href="css/strategy-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/strategy-auth.css?v=1" rel="stylesheet"/>
 <link href="css/value-investment-intro.css?v=2" rel="stylesheet"/>
-<link href="css/value-agent-websdk.css?v=18" rel="stylesheet"/>
+<link href="css/value-agent-websdk.css?v=19" rel="stylesheet"/>
 <link href="css/service-agent-websdk.css?v=1" rel="stylesheet"/>
 <link href="css/wealth-diagnosis.css?v=2" rel="stylesheet"/>
 <link href="css/wealth-agent.css?v=3" rel="stylesheet"/>
@@ -2200,7 +2200,44 @@
 <span aria-hidden="true">/</span>
 <strong>梦工场市场专员</strong>
 </nav>
-<section aria-labelledby="market-agent-hub-title" class="market-hub" id="market-agent-hub">
+<section aria-labelledby="market-agent-research-title" class="market-research" id="market-agent-research">
+<p class="market-research-kicker">RESEARCH DESK</p>
+<h4 id="market-agent-research-title">研究标的</h4>
+<p class="market-research-desc">先选报告类型，再填企业信息。点「跑报告」即由梦工场投研智能体自动出稿；跑完可下载成稿，再进入转换窗口按需转成四格式交付。</p>
+<div class="market-research-types" role="group" aria-label="报告类型">
+<button class="market-research-type is-selected" data-research-type="general" type="button">
+<span class="market-research-type-ic" aria-hidden="true">通</span>
+<span class="market-research-type-body"><strong>通用深度报告</strong><small>经典/现代狠值六章，覆盖全行业非科技非医药的深度价值标的</small></span>
+<span class="market-research-type-check" aria-hidden="true">✓</span>
+</button>
+<button class="market-research-type" data-research-type="tech" type="button">
+<span class="market-research-type-ic" aria-hidden="true">科</span>
+<span class="market-research-type-body"><strong>科技公司深度报告</strong><small>科技公司八章架构，禁 rNPV，面向 A 股/港股/美股科技股</small></span>
+<span class="market-research-type-check" aria-hidden="true">✓</span>
+</button>
+<button class="market-research-type" data-research-type="drug" type="button">
+<span class="market-research-type-ic" aria-hidden="true">药</span>
+<span class="market-research-type-body"><strong>创新药深度报告</strong><small>创新药/biotech 行业深研，管线竞争力与估值；管线等专有数据暂缺时标注待核</small></span>
+<span class="market-research-type-check" aria-hidden="true">✓</span>
+</button>
+</div>
+<div class="market-research-form">
+<label class="market-research-field" for="market-research-company">
+<span>企业名称（必填）</span>
+<input id="market-research-company" maxlength="40" type="text" placeholder="例如：深圳市梦工场投资管理有限公司" autocomplete="off"/>
+</label>
+<label class="market-research-field" for="market-research-code">
+<span>企业代码（上市公司填，非上市可留空）</span>
+<input id="market-research-code" maxlength="20" type="text" placeholder="如 300750.SZ，非上市可填「无」" autocomplete="off"/>
+</label>
+</div>
+<p aria-live="polite" class="market-research-feedback" id="market-research-feedback"></p>
+<div class="market-research-actions">
+<button class="market-research-run" id="market-research-run" type="button">跑报告 <span aria-hidden="true">→</span></button>
+<button class="market-research-convert" id="market-research-convert" type="button">进入转换窗口</button>
+</div>
+</section>
+<section aria-labelledby="market-agent-hub-title" class="market-hub" id="market-agent-hub" hidden>
 <p class="market-hub-kicker">RESEARCH DESK</p>
 <h4 id="market-agent-hub-title">选择要做的报告</h4>
 <p class="market-hub-desc">两个窗口各自独立：底稿进、成稿出，版式与口径按对应模块处理。</p>
@@ -3383,7 +3420,7 @@
 <script type="module" src="js/value-agent-websdk.js?v=1"></script>
 <script src="js/report-export.js?v=1"></script>
 <script src="js/report-preview.js?v=1"></script>
-<script src="js/market-agent.js?v=28"></script>
+<script src="js/market-agent.js?v=29"></script>
 <script type="module" src="js/service-agent-websdk.js?v=2"></script>
 <script src="js/academy-assessment.js"></script>
 <script src="js/final-business-pages.js?v=6"></script>

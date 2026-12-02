@@ -25,7 +25,11 @@
     // 从预览里选中的原文，发问时作为引用带上；发完即清，不影响报告本身
     quote: '',
     reportVersion: '',
-    reportMode: ''
+    reportMode: '',
+    // 「研究标的」页选择的报告类型：general=通用深度 / tech=科技公司 / drug=创新药
+    researchType: 'general',
+    researchCompany: '',
+    researchCode: ''
   };
 
   // 本次会话里每轮成功的回答都会累积到这里，用于导出详细版 / 简版。
@@ -243,6 +247,32 @@
     D: '非上市 · 简版'
   });
 
+  // 「研究标的」页三种报告类型：对应三个专家技能口径，跑报告时拼进提示词让智能体走对应框架。
+  const RESEARCH_TYPES = Object.freeze({
+    general: {
+      label: '通用深度报告',
+      prompt: [
+        '请按梦工场「通用深度报告」口径展开研究，走经典/现代狠值六章框架。',
+        '适用：非科技、非医药的深度价值标的；若标的实际属于科技或创新药，请提示改用对应专用报告类型。'
+      ].join('\n')
+    },
+    tech: {
+      label: '科技公司深度报告',
+      prompt: [
+        '请按梦工场「科技公司深度报告」口径展开研究，走科技公司八章框架（禁止 rNPV）。',
+        '适用：A 股/港股/美股科技股，覆盖业务与技术壁垒、景气度、估值与同业对比。'
+      ].join('\n')
+    },
+    drug: {
+      label: '创新药深度报告',
+      prompt: [
+        '请按梦工场「创新药深度报告」口径展开研究，覆盖管线竞争力、biotech/big pharma 估值。',
+        '数据以公开财报、公告、招股书与已接入数据源（万得/进门投研等）为准；',
+        '管线与临床等医药专有数据若暂不可得，请明确标注「待核」或说明信息边界，绝不编造。'
+      ].join('\n')
+    }
+  });
+
   /* ---------------- 视图切换 ---------------- */
 
   function ensureValuePage() {
@@ -311,11 +341,14 @@
    * 战略定位尚未重做，点了落在占位页，不做假功能。 */
   function marketShowHub(options) {
     options = options || {};
+    const research = get('market-agent-research');
     const hub = get('market-agent-hub');
     const launch = get('market-agent-launch');
     const coming = get('market-agent-strategy-coming');
     const consoleEl = get('market-agent-console');
-    if (hub) hub.hidden = false;
+    // 登录后第一屏是「研究标的」页；原来的两个报告窗口收进「转换窗口」里。
+    if (research) research.hidden = false;
+    if (hub) hub.hidden = true;
     if (launch) launch.hidden = true;
     if (coming) coming.hidden = true;
     if (consoleEl) consoleEl.hidden = true;
@@ -333,7 +366,117 @@
     const versionStep = get('market-agent-version-step');
     if (versionStep) versionStep.hidden = true;
     renderRecords();
-    if (options.scroll !== false && hub) hub.scrollIntoView({ behavior: 'auto', block: 'start' });
+    if (options.scroll !== false && research) research.scrollIntoView({ behavior: 'auto', block: 'start' });
+  }
+
+  function marketShowConvert() {
+    const research = get('market-agent-research');
+    const hub = get('market-agent-hub');
+    const launch = get('market-agent-launch');
+    const coming = get('market-agent-strategy-coming');
+    if (research) research.hidden = true;
+    if (hub) hub.hidden = false;
+    if (launch) launch.hidden = true;
+    if (coming) coming.hidden = true;
+    renderRecords();
+    if (hub) hub.scrollIntoView({ behavior: 'auto', block: 'start' });
+  }
+
+  /* ---------------- 研究标的页：选类型 + 填企业 → 连智能体跑报告 ---------------- */
+
+  function selectResearchType(type) {
+    if (!RESEARCH_TYPES[type]) return;
+    state.researchType = type;
+    document.querySelectorAll('[data-research-type]').forEach(button => {
+      button.classList.toggle('is-selected', button.dataset.researchType === type);
+    });
+    syncResearchRunState();
+  }
+
+  function syncResearchRunState() {
+    const run = get('market-research-run');
+    if (run) run.disabled = state.busy;
+  }
+
+  function researchFeedback(text, isError) {
+    const el = get('market-research-feedback');
+    if (!el) return;
+    el.textContent = text || '';
+    el.style.color = isError ? '#e7b7a8' : '#a9bcd0';
+  }
+
+  async function runResearchReport() {
+    if (state.busy) return;
+    const company = (get('market-research-company')?.value || '').trim();
+    const code = (get('market-research-code')?.value || '').trim();
+    const type = RESEARCH_TYPES[state.researchType];
+    if (!company) {
+      researchFeedback('请先填写企业名称，再跑报告。', true);
+      get('market-research-company')?.focus();
+      return;
+    }
+    if (!type) {
+      researchFeedback('请先选择报告类型。', true);
+      return;
+    }
+    state.researchCompany = company;
+    state.researchCode = code;
+    researchFeedback('');
+
+    // 1) 创建会话（研究标的专用 context，不走上市/非上市模块那套）
+    setBusy(true, '正在建立运行环境…');
+    try {
+      const response = await fetch(`${API}/session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          consent: true,
+          context: {
+            schemaVersion: 'dreamworks-market-agent-v2',
+            generatedAt: new Date().toISOString(),
+            purpose: `梦工场市场专员 · 研究标的 · ${type.label}`,
+            researchType: state.researchType,
+            researchCompany: company,
+            researchCode: code,
+            privacy: { namesRemoved: true, directIdentityFieldsIncluded: false }
+          }
+        })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error?.message || '无法创建研究会话。');
+      }
+      recordDiagnostic(payload.diagnostic, payload.traceId);
+      state.sessionId = payload.sessionId;
+      state.mode = payload.mode || state.mode;
+      state.reportType = '';
+      state.reportVersion = '';
+      state.reportMode = '';
+      state.exportVersion = '';
+      attachedFiles.length = 0;
+      reportUploadedOnce = false;
+      state.uploadedKeys = [];
+      state.fileManifest = null;
+      get('market-agent-research').hidden = true;
+      get('market-agent-console').hidden = false;
+      get('market-agent-messages').textContent = '';
+      composeProgress().reset();
+      const consoleTitle = get('market-agent-console-title');
+      if (consoleTitle) consoleTitle.textContent = `${type.label} · ${company}`;
+      setBusy(false, '已连接');
+
+      // 2) 把「报告类型口径 + 标的信息」作为提示词发给智能体跑报告
+      const codePart = code ? `（代码：${code}）` : '（非上市公司，未填代码）';
+      const prompt = [
+        type.prompt,
+        `本次研究标的：${company}${codePart}。`,
+        '请直接输出完整可交付的深度研究报告正文；不要只给提纲或说明。'
+      ].join('\n');
+      await streamPrompt(prompt, `研究标的：${company}${codePart}`, { asReport: true });
+    } catch (error) {
+      setBusy(false, '连接失败');
+      researchFeedback(error.message || '无法连接研究智能体。', true);
+    }
   }
 
   function marketPickWindow(kind) {
@@ -617,8 +760,15 @@
     const preset = REPORT_PRESETS[state.reportType];
     const full = reportFullText();
     const body = version === 'brief' && api ? api.buildBrief(full) : full;
+    // 研究标的路径：reportType 为空，标题用所选报告类型 + 企业名
+    let title;
+    if (preset) title = preset.label;
+    else if (state.researchCompany) {
+      const rt = RESEARCH_TYPES[state.researchType];
+      title = `${state.researchCompany}${rt ? ' · ' + rt.label : ''}`;
+    } else title = '梦工场报告润览';
     return {
-      title: preset ? preset.label : '梦工场报告润览',
+      title,
       version,
       body,
       agentName: '梦工场市场专员',
@@ -1637,7 +1787,7 @@
     if (versionStep) versionStep.hidden = true;
     setGenerateFeedback('请先选择报告模式并上传底稿。');
     syncGenerateState();
-    /* 「返回入口」现在回到第一层的两个窗口，而不是直接落在模块选择上。 */
+    /* 返回后回到「研究标的」第一屏（转换窗口从研究标的页的按钮进入）。 */
     marketShowHub();
   }
 
@@ -1913,6 +2063,14 @@
     get('market-agent-end')?.addEventListener('click', () => void endSession(false));
     get('market-agent-diagnostic-copy')?.addEventListener('click', copyTrace);
     get('market-agent-diagnostic-download')?.addEventListener('click', downloadDiagnostics);
+    // 研究标的页：选类型、填企业、跑报告、进转换窗口
+    document.querySelectorAll('[data-research-type]').forEach(button => {
+      button.addEventListener('click', () => selectResearchType(button.dataset.researchType));
+    });
+    get('market-research-company')?.addEventListener('input', () => researchFeedback(''));
+    get('market-research-run')?.addEventListener('click', () => void runResearchReport());
+    get('market-research-convert')?.addEventListener('click', () => marketShowConvert());
+    syncResearchRunState();
     window.addEventListener('pagehide', () => { void endSession(true); });
     // 进来先按 24 小时口径清一遍；页面开着不动时每 10 分钟也清一次
     renderRecords();
@@ -1929,6 +2087,7 @@
   window.marketOpenAgent = marketOpenAgent;
   window.marketShowIntro = marketShowIntro;
   window.marketShowHub = marketShowHub;
+  window.marketShowConvert = marketShowConvert;
   window.marketPickWindow = marketPickWindow;
   window.marketEnterFromEntry = marketEnterFromEntry;
 

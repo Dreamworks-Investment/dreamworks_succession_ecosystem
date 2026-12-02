@@ -328,15 +328,127 @@
 .market-hub-card.is-coming::before { background: #cfdae4; }
 .market-hub-card.is-coming strong { color: #3f5568; }
 .market-hub-card.is-coming .market-hub-card-go { padding: 8px 0; background: transparent; color: #93a3b1; font-weight: 400; }
-.market-coming {
+
+/* ===== 研究标的页（市场专员登录后第一屏，暗金高端风格）===== */
+.market-research {
   max-width: 980px;
   margin: 0 auto 20px;
-  padding: 46px 38px;
-  border: 1px dashed #cfdae4;
+  padding: 40px 42px 44px;
   border-radius: 18px;
-  background: #fafbfc;
-  text-align: center;
+  background:
+    radial-gradient(1200px 500px at 85% -10%, rgba(200, 160, 42, .16), transparent 60%),
+    linear-gradient(160deg, #0e2a46 0%, #0a1f36 55%, #071a2e 100%);
+  border: 1px solid rgba(200, 160, 42, .25);
+  box-shadow: 0 20px 44px rgba(4, 18, 34, .35);
+  color: #eef3f8;
 }
+.market-research-kicker { margin: 0 0 10px; color: #d8b25a; font-size: .62rem; font-weight: 700; letter-spacing: .32em; }
+.market-research h4 { margin: 0 0 10px; color: #f4f0e4; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 1.5rem; font-weight: 600; letter-spacing: .02em; }
+.market-research-desc { margin: 0 0 28px; color: #a9bcd0; font-size: .82rem; line-height: 1.9; max-width: 720px; }
+.market-research-types { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 0 0 26px; }
+.market-research-type {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 20px 20px 20px 22px;
+  text-align: left;
+  border: 1px solid rgba(200, 160, 42, .28);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .035);
+  color: inherit;
+  cursor: pointer;
+  transition: border-color .2s ease, background .2s ease, transform .2s ease, box-shadow .2s ease;
+}
+.market-research-type:first-child { grid-column: 1 / -1; }
+.market-research-type:hover { border-color: #d8b25a; background: rgba(255, 255, 255, .07); transform: translateY(-2px); }
+.market-research-type.is-selected { border-color: #e1b92f; background: rgba(225, 185, 47, .12); box-shadow: 0 0 0 1px rgba(225, 185, 47, .4) inset; }
+.market-research-type-ic {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #e1b92f, #a97f1c);
+  color: #1c1605;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: 1.1rem;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(225, 185, 47, .28);
+}
+.market-research-type-body { display: flex; flex-direction: column; gap: 5px; }
+.market-research-type-body strong { color: #f5f1e6; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 1.02rem; font-weight: 600; }
+.market-research-type-body small { color: #a9bcd0; font-size: .76rem; line-height: 1.7; }
+.market-research-type-check {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #e1b92f;
+  color: #1c1605;
+  font-size: .72rem;
+  font-weight: 700;
+  opacity: 0;
+  transform: scale(.6);
+  transition: opacity .18s ease, transform .18s ease;
+}
+.market-research-type.is-selected .market-research-type-check { opacity: 1; transform: scale(1); }
+.market-research-form { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; margin: 0 0 18px; }
+.market-research-field { display: flex; flex-direction: column; gap: 7px; }
+.market-research-field span { color: #c4d2e0; font-size: .78rem; font-weight: 600; }
+.market-research-field input {
+  padding: 12px 14px;
+  border: 1px solid rgba(200, 160, 42, .3);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .06);
+  color: #f2f6fa;
+  font-size: .92rem;
+  transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
+}
+.market-research-field input::placeholder { color: #6f849a; }
+.market-research-field input:focus { border-color: #e1b92f; background: rgba(255, 255, 255, .1); outline: none; box-shadow: 0 0 0 3px rgba(225, 185, 47, .18); }
+.market-research-feedback { margin: 0 0 16px; min-height: 1.2em; color: #e7b7a8; font-size: .8rem; }
+.market-research-actions { display: flex; gap: 14px; }
+.market-research-run {
+  padding: 13px 30px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #e8c45a, #b08d2f);
+  color: #1c1605;
+  font-size: .94rem;
+  font-weight: 700;
+  letter-spacing: .03em;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(200, 160, 42, .32);
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.market-research-run:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(200, 160, 42, .42); }
+.market-research-run:disabled { opacity: .45; cursor: not-allowed; transform: none; box-shadow: none; }
+.market-research-convert {
+  padding: 13px 24px;
+  border: 1px solid rgba(200, 160, 42, .4);
+  border-radius: 999px;
+  background: transparent;
+  color: #d8b25a;
+  font-size: .88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .18s ease, color .18s ease;
+}
+.market-research-convert:hover { background: rgba(225, 185, 47, .12); color: #f0d98a; }
+@media (max-width: 640px) {
+  .market-research { padding: 28px 22px 30px; }
+  .market-research-types { grid-template-columns: 1fr; }
+  .market-research-form { grid-template-columns: 1fr; }
+  .market-research-actions { flex-direction: column; }
+}
+
+.market-coming {
 .market-coming .market-hub-kicker { text-align: center; }
 .market-coming h4 { margin: 0 0 10px; color: #0a2946; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 1.15rem; }
 .market-coming-desc { margin: 0 auto 20px; max-width: 470px; color: #5c7185; font-size: .8rem; line-height: 1.8; }
