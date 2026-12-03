@@ -3,6 +3,16 @@
   'use strict';
 
   const API = '/api/market-agent';
+  /* 两条独立通道，各绑一个 WorkBuddy 专家，互不干扰：
+     - API：精修 / 转换（研报精修师），把访客上传的底稿按章节精修成成品；
+     - RESEARCH_API：研究标的 / 深度报告（投研报告助手），按行业路由到对应报告技能。
+     以前两者共用一个后端通道，导致"给一个标的"也会落到精修专家身上，
+     40 秒吐一段结论速览而不是八章框架，所以在这里彻底分开。
+     以后要再加一类专家，仿照这里加一个常量 + 服务端 AGENT_CHANNELS 加一条即可。 */
+  const RESEARCH_API = '/api/research-agent';
+  /* 会话一旦建立就锁定通道：同一次对话里的追问、导出都跟着这个会话走，
+     不允许中途串到另一个专家身上（两个专家的运行时互不相通）。 */
+  let activeApiBase = API;
   const page = document.getElementById('page-value');
   const authView = document.getElementById('market-agent-auth-view');
   const webView = document.getElementById('market-agent-websdk-view');
@@ -426,7 +436,7 @@
     // 1) 创建会话（研究标的专用 context，不走上市/非上市模块那套）
     setBusy(true, '正在建立运行环境…');
     try {
-      const response = await fetch(`${API}/session`, {
+      const response = await fetch(`${RESEARCH_API}/session`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
@@ -447,6 +457,7 @@
         throw new Error(payload.error?.message || '无法创建研究会话。');
       }
       recordDiagnostic(payload.diagnostic, payload.traceId);
+      activeApiBase = RESEARCH_API;
       state.sessionId = payload.sessionId;
       state.mode = payload.mode || state.mode;
       state.reportType = '';
@@ -1019,6 +1030,7 @@
         throw new Error(payload.error?.message || '无法创建市场专员会话。');
       }
       recordDiagnostic(payload.diagnostic, payload.traceId);
+      activeApiBase = API;
       state.sessionId = payload.sessionId;
       state.reportType = reportKey;
       state.reportVersion = mode.version;
@@ -1299,7 +1311,7 @@
         payload.asReport = true;
         if (options.reportMode) payload.reportMode = options.reportMode;
       }
-      const response = await fetch(`${API}/session/${encodeURIComponent(state.sessionId)}/prompt`, {
+      const response = await fetch(`${activeApiBase}/session/${encodeURIComponent(state.sessionId)}/prompt`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
         body: JSON.stringify(payload)
@@ -1539,7 +1551,7 @@
     let report = null;
     let received = false;
     try {
-      const response = await fetch(`${API}/session/${encodeURIComponent(state.sessionId)}/compose`, {
+      const response = await fetch(`${activeApiBase}/session/${encodeURIComponent(state.sessionId)}/compose`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
         body: JSON.stringify({ mode: mode.code, maxBatches: 8 })
@@ -1814,7 +1826,7 @@
     if (!silent) returnToLaunch();
     if (!sessionId) return;
     try {
-      await fetch(`${API}/session/${encodeURIComponent(sessionId)}/close`, {
+      await fetch(`${activeApiBase}/session/${encodeURIComponent(sessionId)}/close`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
       });
     } catch (error) { /* ignore */ }
@@ -1975,7 +1987,9 @@
       const form = new FormData();
       form.append('sessionId', state.sessionId);
       pending.forEach(item => form.append(item.kind, item.file, item.file.name));
-      const response = await fetch(`${API}/upload`, {
+      /* 附件必须走会话所在的那个通道：两个专家各自管理自己的会话，
+         传错通道服务端会找不到 sessionId。 */
+      const response = await fetch(`${activeApiBase}/upload`, {
         method: 'POST',
         credentials: 'same-origin',
         cache: 'no-store',

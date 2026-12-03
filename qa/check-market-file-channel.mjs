@@ -28,7 +28,12 @@ assert(clientVersion && Number(clientVersion[1]) >= 13, "market-agent.js 必须�
 assert(client.includes("async function uploadAttachments"), "客户端必须实现真实附件上传");
 assert(client.includes("new FormData()"), "附件上传必须使用 multipart/form-data");
 assert(client.includes("form.append('sessionId'"), "上传请求必须携带会话标识");
-assert(client.includes("fetch(`${API}/upload`"), "客户端必须调用市场专员上传端点");
+// 2026-12 起前端拆成两条专家通道（精修 / 研究），上传必须走"会话所在的那一条"，
+// 否则服务端在该专家下找不到 sessionId。两种写法都算合格。
+assert(
+  client.includes("fetch(`${API}/upload`") || client.includes("fetch(`${activeApiBase}/upload`"),
+  "客户端必须调用市场专员上传端点（且跟随会话所在通道）"
+);
 assert(client.includes("await uploadAttachments()"), "发送提问前必须先上传附件");
 assert(!/\[报告底稿：\$\{reports\.join/.test(client), "不得再把附件名拼进提问内容代替真实上传");
 assert(server.includes('pathname === `${pathPrefix}/upload`'), "服务端必须提供上传端点");
