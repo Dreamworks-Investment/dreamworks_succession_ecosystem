@@ -838,6 +838,28 @@ export function createDreamworksServer(options = {}) {
     }
   });
   const marketFileChannel = options.marketFileChannel || createMarketFileChannel({ env: process.env });
+  /* 研究标的 / 深度报告专用的第二个专家（投研报告助手）。
+     与「研报精修」彻底分开：精修师负责把访客上传的底稿按章节改写，
+     投研报告助手负责"给一个标的就按行业路由到对应报告技能"。
+     分开的原因：两者共用一套 Agent 时，给标的也会落到精修师身上，
+     一分钟吐一段结论速览，而不是按八章框架推演。
+     未配置时回退到精修师 / 通用专家，保证不因缺变量而整体不可用。 */
+  const researchAgentService = options.researchAgentService || createWealthAgentService({
+    diagnostics,
+    env: {
+      ...process.env,
+      WORKBUDDY_AGENT_ID: process.env.MARKET_RESEARCH_WORKBUDDY_AGENT_ID
+        || process.env.MARKET_WORKBUDDY_AGENT_ID
+        || process.env.WORKBUDDY_AGENT_ID,
+      WORKBUDDY_AGENT_NAME: process.env.MARKET_RESEARCH_WORKBUDDY_AGENT_NAME
+        || "梦工场投研报告助手",
+      // 报告生成必须钉高档模型：留空会走 auto，长报告容易被分到快档。
+      WORKBUDDY_MODEL_ID: process.env.MARKET_RESEARCH_WORKBUDDY_MODEL_ID
+        || process.env.MARKET_WORKBUDDY_MODEL_ID
+        || "",
+      WORKBUDDY_MOCK_PROFILE: process.env.MARKET_RESEARCH_WORKBUDDY_MOCK_PROFILE || "market"
+    }
+  });
   // 启动时清掉上次进程留下的会话目录：强杀或重启时没人走 close，底稿会一直躺着。
   // 阈值取 2 小时而不是 0——万一以后一个机器跑多个实例共用临时目录，
   // 不能把别人正在处理的那份删了。
@@ -880,6 +902,13 @@ export function createDreamworksServer(options = {}) {
   });
   const strategyAuthService = options.strategyAuthService || createStrategyAuthService();
   const officeTourAuthService = options.officeTourAuthService || createOfficeTourAuthService();
+  /* 专家通道表：一条记录对应一个后端专家。
+     以后再加专家（比如"行业速览""财报解读"），只在这里加一行 + 配一个环境变量，
+     前端换成对应前缀即可，不需要再改这一层的路由判断。 */
+  const agentChannels = [
+    { prefix: "/api/market-agent", service: marketAgentService },
+    { prefix: "/api/research-agent", service: researchAgentService }
+  ];
   return http.createServer(async (req, res) => {
     const pathname = new URL(req.url || "/", "http://localhost").pathname;
     const authStatus = strategyAuthService.status(req);
@@ -887,13 +916,14 @@ export function createDreamworksServer(options = {}) {
       sendJson(res, 404, { ok: false, error: { code: "NOT_FOUND", message: "接口不存在。" } });
       return;
     }
-    if (pathname.startsWith("/api/market-agent") && !authStatus.grants.market) {
+    const agentChannel = agentChannels.find(channel => pathname.startsWith(channel.prefix));
+    if (agentChannel && !authStatus.grants.market) {
       sendJson(res, 404, { ok: false, error: { code: "NOT_FOUND", message: "接口不存在。" } });
       return;
     }
     if (await reportApi(req, res, pathname)) return;
     if (await handleWealthAgentApi(req, res, pathname, agentService, diagnostics)) return;
-    if (await handleWealthAgentApi(req, res, pathname, marketAgentService, diagnostics, "/api/market-agent", marketFileChannel, reportArchive, jobRegistry)) return;
+    if (agentChannel && await handleWealthAgentApi(req, res, pathname, agentChannel.service, diagnostics, agentChannel.prefix, marketFileChannel, reportArchive, jobRegistry)) return;
     if (await reportAdminApi(req, res, pathname)) return;
     if (await handleStrategyAuthApi(req, res, pathname, strategyAuthService)) return;
     if (await handleOfficeTourAuthApi(req, res, pathname, officeTourAuthService)) return;

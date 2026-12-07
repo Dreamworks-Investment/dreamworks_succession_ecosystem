@@ -130,3 +130,31 @@ WorkBuddy Runtime 凭据（`WORKBUDDY_CLIENT_ID`、`WORKBUDDY_CLIENT_SECRET`、`
 6. 请求 `/office-tour/not-found.js`，必须得到真正的 `404`，不能回退到主站 HTML。
 
 所有参访响应都带有内容类型保护、同源框架限制、最小权限策略和 CSP；受保护模式下 HTML、JSON、脚本及图像均使用 `private, no-store`，避免共享缓存保存内部影像。
+
+## 研究标的专家（与「研报精修师」拆分，2026-12-03）
+
+官网「研究标的」页给一个标的跑深度报告时，走的是**另一个独立的 WorkBuddy 专家**，不再和精修 / 转换共用一个 Agent。
+
+拆开的原因：两者共用一个 Agent 时，给一个标的也会落到精修专家身上，几十秒吐一段"结论速览"，既不走八章框架，也不调用报告技能；而精修专家同时还要处理转换窗口的逐批改写，两套职责互相污染。
+
+两条通道：
+
+| 前端入口 | 后端前缀 | 环境变量 | 职责 |
+|---|---|---|---|
+| 转换窗口 / 底稿精修 | `/api/market-agent` | `MARKET_WORKBUDDY_AGENT_ID` | 把上传底稿按章节精修成成品 |
+| 研究标的 / 深度报告 | `/api/research-agent` | `MARKET_RESEARCH_WORKBUDDY_AGENT_ID` | 按行业路由到通用 / 创新药 / 科技三个报告技能 |
+
+- `MARKET_RESEARCH_WORKBUDDY_AGENT_ID`：投研报告助手的 Manifest ID。留空则回退到 `MARKET_WORKBUDDY_AGENT_ID`，行为与拆分前一致，可作紧急回滚。
+- `MARKET_RESEARCH_WORKBUDDY_AGENT_NAME`：默认「梦工场投研报告助手」。
+- `MARKET_RESEARCH_WORKBUDDY_MODEL_ID`：建议钉住高档模型（如 `deepseek-v4-pro`）。留空 = auto，长报告容易被分到快档。
+
+两个通道共用同一套 `market` 登录权限，未登录访问 `/api/research-agent/*` 同样返回 404。
+
+再加第三类专家：`server.js` 的 `agentChannels` 表加一条记录、`js/market-agent.js` 加一个前缀常量、再配一个环境变量即可，不需要改路由判断。
+
+上线检查：
+
+1. 未登录访问 `GET /api/research-agent/status` 应返回 404。
+2. 登录市场专员后访问 `GET /api/research-agent/status`，返回 `configured: true`，Agent ID 是投研报告助手。
+3. 「研究标的」页跑一只科技股，确认走八章框架、耗时在 6–12 分钟量级；若 1 分钟内出稿，说明仍落在精修专家或快档模型上。
+4. 回「转换窗口」跑一次详细版，确认分章精修与导出仍然正常——这一步专门验证拆分没有影响精修链路。

@@ -3,6 +3,16 @@
   'use strict';
 
   const API = '/api/market-agent';
+  /* 两条独立通道，各绑一个 WorkBuddy 专家，互不干扰：
+     - API：精修 / 转换（研报精修师），把访客上传的底稿按章节精修成成品；
+     - RESEARCH_API：研究标的 / 深度报告（投研报告助手），按行业路由到对应报告技能。
+     以前两者共用一个后端通道，导致"给一个标的"也会落到精修专家身上，
+     40 秒吐一段结论速览而不是八章框架，所以在这里彻底分开。
+     以后要再加一类专家，仿照这里加一个常量 + 服务端 AGENT_CHANNELS 加一条即可。 */
+  const RESEARCH_API = '/api/research-agent';
+  /* 会话一旦建立就锁定通道：同一次对话里的追问、导出都跟着这个会话走，
+     不允许中途串到另一个专家身上（两个专家的运行时互不相通）。 */
+  let activeApiBase = API;
   const page = document.getElementById('page-value');
   const authView = document.getElementById('market-agent-auth-view');
   const webView = document.getElementById('market-agent-websdk-view');
@@ -346,9 +356,9 @@
     const launch = get('market-agent-launch');
     const coming = get('market-agent-strategy-coming');
     const consoleEl = get('market-agent-console');
-    // 登录后第一屏是「研究标的」页；原来的两个报告窗口收进「转换窗口」里。
-    if (research) research.hidden = false;
-    if (hub) hub.hidden = true;
+    // 登录后第一屏是「选择要做的报告」页（两个窗口：确定性狠值 / 战略定位）。
+    if (research) research.hidden = true;
+    if (hub) hub.hidden = false;
     if (launch) launch.hidden = true;
     if (coming) coming.hidden = true;
     if (consoleEl) consoleEl.hidden = true;
@@ -366,20 +376,35 @@
     const versionStep = get('market-agent-version-step');
     if (versionStep) versionStep.hidden = true;
     renderRecords();
-    if (options.scroll !== false && research) research.scrollIntoView({ behavior: 'auto', block: 'start' });
+    if (options.scroll !== false && hub) hub.scrollIntoView({ behavior: 'auto', block: 'start' });
   }
 
+  /* 转换窗口：从「研究标的」页点「进入转换窗口」进入，显示上市/非上市 × 详版/简版。 */
   function marketShowConvert() {
     const research = get('market-agent-research');
     const hub = get('market-agent-hub');
     const launch = get('market-agent-launch');
     const coming = get('market-agent-strategy-coming');
     if (research) research.hidden = true;
-    if (hub) hub.hidden = false;
-    if (launch) launch.hidden = true;
+    if (hub) hub.hidden = true;
+    if (launch) launch.hidden = false;
     if (coming) coming.hidden = true;
     renderRecords();
-    if (hub) hub.scrollIntoView({ behavior: 'auto', block: 'start' });
+    if (launch) launch.scrollIntoView({ behavior: 'auto', block: 'start' });
+  }
+
+  /* 「研究标的」页：从选择页或转换窗口返回时，只显示研究标的页，其余隐藏。 */
+  function marketShowResearch(options) {
+    options = options || {};
+    const research = get('market-agent-research');
+    const hub = get('market-agent-hub');
+    const launch = get('market-agent-launch');
+    const coming = get('market-agent-strategy-coming');
+    if (research) research.hidden = false;
+    if (hub) hub.hidden = true;
+    if (launch) launch.hidden = true;
+    if (coming) coming.hidden = true;
+    if (options.scroll !== false && research) research.scrollIntoView({ behavior: 'auto', block: 'start' });
   }
 
   /* ---------------- 研究标的页：选类型 + 填企业 → 连智能体跑报告 ---------------- */
@@ -426,7 +451,7 @@
     // 1) 创建会话（研究标的专用 context，不走上市/非上市模块那套）
     setBusy(true, '正在建立运行环境…');
     try {
-      const response = await fetch(`${API}/session`, {
+      const response = await fetch(`${RESEARCH_API}/session`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
@@ -447,6 +472,7 @@
         throw new Error(payload.error?.message || '无法创建研究会话。');
       }
       recordDiagnostic(payload.diagnostic, payload.traceId);
+      activeApiBase = RESEARCH_API;
       state.sessionId = payload.sessionId;
       state.mode = payload.mode || state.mode;
       state.reportType = '';
@@ -481,10 +507,13 @@
 
   function marketPickWindow(kind) {
     const hub = get('market-agent-hub');
+    const research = get('market-agent-research');
     const launch = get('market-agent-launch');
     const coming = get('market-agent-strategy-coming');
     if (hub) hub.hidden = true;
     if (kind === 'strategy') {
+      // 战略定位尚未开放：落在占位页，不做假功能。
+      if (research) research.hidden = true;
       if (launch) launch.hidden = true;
       if (coming) {
         coming.hidden = false;
@@ -492,10 +521,12 @@
       }
       return;
     }
+    // 「确定性狠值报告」：进入「研究标的」页（选类型 + 填企业 → 跑报告）。
     if (coming) coming.hidden = true;
-    if (launch) {
-      launch.hidden = false;
-      launch.scrollIntoView({ behavior: 'auto', block: 'start' });
+    if (launch) launch.hidden = true;
+    if (research) {
+      research.hidden = false;
+      research.scrollIntoView({ behavior: 'auto', block: 'start' });
     }
   }
 
@@ -1019,6 +1050,7 @@
         throw new Error(payload.error?.message || '无法创建市场专员会话。');
       }
       recordDiagnostic(payload.diagnostic, payload.traceId);
+      activeApiBase = API;
       state.sessionId = payload.sessionId;
       state.reportType = reportKey;
       state.reportVersion = mode.version;
@@ -1299,7 +1331,7 @@
         payload.asReport = true;
         if (options.reportMode) payload.reportMode = options.reportMode;
       }
-      const response = await fetch(`${API}/session/${encodeURIComponent(state.sessionId)}/prompt`, {
+      const response = await fetch(`${activeApiBase}/session/${encodeURIComponent(state.sessionId)}/prompt`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
         body: JSON.stringify(payload)
@@ -1539,7 +1571,7 @@
     let report = null;
     let received = false;
     try {
-      const response = await fetch(`${API}/session/${encodeURIComponent(state.sessionId)}/compose`, {
+      const response = await fetch(`${activeApiBase}/session/${encodeURIComponent(state.sessionId)}/compose`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
         body: JSON.stringify({ mode: mode.code, maxBatches: 8 })
@@ -1787,8 +1819,9 @@
     if (versionStep) versionStep.hidden = true;
     setGenerateFeedback('请先选择报告模式并上传底稿。');
     syncGenerateState();
-    /* 返回后回到「研究标的」第一屏（转换窗口从研究标的页的按钮进入）。 */
-    marketShowHub();
+    /* 转换流程里从对话控制台退出，回到转换窗口（launch）。 */
+    if (launch) launch.hidden = false;
+    if (launch) launch.scrollIntoView({ behavior: 'auto', block: 'start' });
   }
 
   async function endSession(silent) {
@@ -1814,7 +1847,7 @@
     if (!silent) returnToLaunch();
     if (!sessionId) return;
     try {
-      await fetch(`${API}/session/${encodeURIComponent(sessionId)}/close`, {
+      await fetch(`${activeApiBase}/session/${encodeURIComponent(sessionId)}/close`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
       });
     } catch (error) { /* ignore */ }
@@ -1975,7 +2008,9 @@
       const form = new FormData();
       form.append('sessionId', state.sessionId);
       pending.forEach(item => form.append(item.kind, item.file, item.file.name));
-      const response = await fetch(`${API}/upload`, {
+      /* 附件必须走会话所在的那个通道：两个专家各自管理自己的会话，
+         传错通道服务端会找不到 sessionId。 */
+      const response = await fetch(`${activeApiBase}/upload`, {
         method: 'POST',
         credentials: 'same-origin',
         cache: 'no-store',
@@ -2088,6 +2123,7 @@
   window.marketShowIntro = marketShowIntro;
   window.marketShowHub = marketShowHub;
   window.marketShowConvert = marketShowConvert;
+  window.marketShowResearch = marketShowResearch;
   window.marketPickWindow = marketPickWindow;
   window.marketEnterFromEntry = marketEnterFromEntry;
 
