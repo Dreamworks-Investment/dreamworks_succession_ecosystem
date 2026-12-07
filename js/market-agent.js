@@ -356,9 +356,9 @@
     const launch = get('market-agent-launch');
     const coming = get('market-agent-strategy-coming');
     const consoleEl = get('market-agent-console');
-    // 登录后第一屏是「研究标的」页；原来的两个报告窗口收进「转换窗口」里。
-    if (research) research.hidden = false;
-    if (hub) hub.hidden = true;
+    // 登录后第一屏是「选择要做的报告」页（两个窗口：确定性狠值 / 战略定位）。
+    if (research) research.hidden = true;
+    if (hub) hub.hidden = false;
     if (launch) launch.hidden = true;
     if (coming) coming.hidden = true;
     if (consoleEl) consoleEl.hidden = true;
@@ -376,20 +376,35 @@
     const versionStep = get('market-agent-version-step');
     if (versionStep) versionStep.hidden = true;
     renderRecords();
-    if (options.scroll !== false && research) research.scrollIntoView({ behavior: 'auto', block: 'start' });
+    if (options.scroll !== false && hub) hub.scrollIntoView({ behavior: 'auto', block: 'start' });
   }
 
+  /* 转换窗口：从「研究标的」页点「进入转换窗口」进入，显示上市/非上市 × 详版/简版。 */
   function marketShowConvert() {
     const research = get('market-agent-research');
     const hub = get('market-agent-hub');
     const launch = get('market-agent-launch');
     const coming = get('market-agent-strategy-coming');
     if (research) research.hidden = true;
-    if (hub) hub.hidden = false;
-    if (launch) launch.hidden = true;
+    if (hub) hub.hidden = true;
+    if (launch) launch.hidden = false;
     if (coming) coming.hidden = true;
     renderRecords();
-    if (hub) hub.scrollIntoView({ behavior: 'auto', block: 'start' });
+    if (launch) launch.scrollIntoView({ behavior: 'auto', block: 'start' });
+  }
+
+  /* 「研究标的」页：从选择页或转换窗口返回时，只显示研究标的页，其余隐藏。 */
+  function marketShowResearch(options) {
+    options = options || {};
+    const research = get('market-agent-research');
+    const hub = get('market-agent-hub');
+    const launch = get('market-agent-launch');
+    const coming = get('market-agent-strategy-coming');
+    if (research) research.hidden = false;
+    if (hub) hub.hidden = true;
+    if (launch) launch.hidden = true;
+    if (coming) coming.hidden = true;
+    if (options.scroll !== false && research) research.scrollIntoView({ behavior: 'auto', block: 'start' });
   }
 
   /* ---------------- 研究标的页：选类型 + 填企业 → 连智能体跑报告 ---------------- */
@@ -492,10 +507,13 @@
 
   function marketPickWindow(kind) {
     const hub = get('market-agent-hub');
+    const research = get('market-agent-research');
     const launch = get('market-agent-launch');
     const coming = get('market-agent-strategy-coming');
     if (hub) hub.hidden = true;
     if (kind === 'strategy') {
+      // 战略定位尚未开放：落在占位页，不做假功能。
+      if (research) research.hidden = true;
       if (launch) launch.hidden = true;
       if (coming) {
         coming.hidden = false;
@@ -503,10 +521,12 @@
       }
       return;
     }
+    // 「确定性狠值报告」：进入「研究标的」页（选类型 + 填企业 → 跑报告）。
     if (coming) coming.hidden = true;
-    if (launch) {
-      launch.hidden = false;
-      launch.scrollIntoView({ behavior: 'auto', block: 'start' });
+    if (launch) launch.hidden = true;
+    if (research) {
+      research.hidden = false;
+      research.scrollIntoView({ behavior: 'auto', block: 'start' });
     }
   }
 
@@ -1799,8 +1819,9 @@
     if (versionStep) versionStep.hidden = true;
     setGenerateFeedback('请先选择报告模式并上传底稿。');
     syncGenerateState();
-    /* 返回后回到「研究标的」第一屏（转换窗口从研究标的页的按钮进入）。 */
-    marketShowHub();
+    /* 转换流程里从对话控制台退出，回到转换窗口（launch）。 */
+    if (launch) launch.hidden = false;
+    if (launch) launch.scrollIntoView({ behavior: 'auto', block: 'start' });
   }
 
   async function endSession(silent) {
@@ -2102,6 +2123,7 @@
   window.marketShowIntro = marketShowIntro;
   window.marketShowHub = marketShowHub;
   window.marketShowConvert = marketShowConvert;
+  window.marketShowResearch = marketShowResearch;
   window.marketPickWindow = marketPickWindow;
   window.marketEnterFromEntry = marketEnterFromEntry;
 

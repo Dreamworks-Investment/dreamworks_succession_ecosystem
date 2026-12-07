@@ -2236,6 +2236,9 @@
 <button class="market-research-run" id="market-research-run" type="button">跑报告 <span aria-hidden="true">→</span></button>
 <button class="market-research-convert" id="market-research-convert" type="button">进入转换窗口</button>
 </div>
+<div class="market-research-return">
+<button class="market-report-return" id="market-research-back" onclick="marketShowHub()" type="button" style="color:#8fa5bb;">← 返回选择</button>
+</div>
 </section>
 <section aria-labelledby="market-agent-hub-title" class="market-hub" id="market-agent-hub" hidden>
 <p class="market-hub-kicker">RESEARCH DESK</p>
@@ -2244,7 +2247,7 @@
 <div class="market-hub-grid">
 <button class="market-hub-card is-ready" data-market-window="value" type="button">
 <strong>确定性狠值报告</strong>
-<span class="market-hub-card-desc">上传底稿，按上市公司或非上市公司口径改写，直接出详细版或简版成稿。</span>
+<span class="market-hub-card-desc">按行业选择报告类型，输入标的信息，由梦工场投研智能体直接生成深度研究报告。</span>
 <span class="market-hub-card-go">进入 →</span>
 </button>
 <button class="market-hub-card is-coming" data-market-window="strategy" type="button">
@@ -2259,6 +2262,9 @@
 <span class="market-hub-records-note">只存在这台电脑的浏览器里 · 24 小时后自动清理</span>
 </div>
 <div class="market-hub-records-list" id="market-agent-records-list"></div>
+</div>
+<div class="market-hub-back">
+<button class="market-report-return" onclick="marketShowIntro({ pushHistory: true, scrollToEntry: true })" type="button">← 返回狠值投资</button>
 </div>
 </section>
 <section aria-labelledby="market-agent-coming-title" class="market-coming" hidden id="market-agent-strategy-coming">
@@ -2301,7 +2307,7 @@
 </div>
 <div class="market-report-note-row">
 <small id="market-agent-setup-note">服务就绪后，先选模块，再选版本并上传底稿。</small>
-<button class="market-report-return" onclick="marketShowHub()" type="button">← 返回上一层</button>
+<button class="market-report-return" onclick="marketShowResearch()" type="button">← 返回研究标的</button>
 </div>
 </section>
 <section aria-labelledby="market-agent-console-title" class="wealth-agent-console market-agent-console" hidden id="market-agent-console">
@@ -3420,7 +3426,7 @@
 <script type="module" src="js/value-agent-websdk.js?v=1"></script>
 <script src="js/report-export.js?v=1"></script>
 <script src="js/report-preview.js?v=1"></script>
-<script src="js/market-agent.js?v=29"></script>
+<script src="js/market-agent.js?v=30"></script>
 <script type="module" src="js/service-agent-websdk.js?v=2"></script>
 <script src="js/academy-assessment.js"></script>
 <script src="js/final-business-pages.js?v=6"></script>
